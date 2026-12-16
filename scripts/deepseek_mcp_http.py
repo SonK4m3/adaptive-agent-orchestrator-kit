@@ -59,9 +59,11 @@ def create_server(workspace_root: Path, job_root: Path | None = None, worker_scr
     @app.tool(description="Start a bounded DSH job from the configured workspace snapshot.",
                meta={"ui": {"resourceUri": UI_URI}})
     def deepseek_task_start(task: str, input_paths: list[str], permission_mode: str = "read-only",
-                            timeout_seconds: int = MAX_TIMEOUT_SECONDS) -> dict:
+                            timeout_seconds: int = MAX_TIMEOUT_SECONDS, checkpoint_id: str | None = None,
+                            total_seconds: int | None = None, max_attempts: int | None = None) -> dict:
         return manager.start(task=task, input_paths=input_paths, workspace=str(workspace_root),
-                             permission_mode=permission_mode, timeout_seconds=timeout_seconds)
+                             permission_mode=permission_mode, timeout_seconds=timeout_seconds,
+                             checkpoint_id=checkpoint_id, total_seconds=total_seconds, max_attempts=max_attempts)
 
     @app.tool(description="Read task status and sanitized progress.", meta={"ui": {"resourceUri": UI_URI}})
     def deepseek_task_status(task_id: str) -> dict:
@@ -86,9 +88,11 @@ def create_server(workspace_root: Path, job_root: Path | None = None, worker_scr
     @app.tool(description="Continue a persisted DSH session inside its original workspace.",
                meta={"ui": {"resourceUri": UI_URI}})
     def deepseek_task_followup(task_id: str, task: str, timeout_seconds: int = MAX_TIMEOUT_SECONDS,
-                               partial_reviewed: bool = False) -> dict:
+                               partial_reviewed: bool = False, checkpoint_id: str | None = None,
+                               expected_attempt: int | None = None) -> dict:
         return manager.call("deepseek_task_followup", {"task_id": task_id, "task": task, "partial_reviewed": partial_reviewed,
-                            "timeout_seconds": min(MAX_TIMEOUT_SECONDS, max(1, timeout_seconds))})
+                            "expected_attempt": expected_attempt, "checkpoint_id": checkpoint_id,
+                            "timeout_seconds": timeout_seconds})
 
     def close() -> None:
         manager.close()

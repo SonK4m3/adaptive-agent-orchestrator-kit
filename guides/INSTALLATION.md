@@ -14,6 +14,12 @@ Setup also asks for a resource profile and an optional named preset, defaulting 
 
 To add only the DeepSeek bridge role to an existing Codex home without replacing other role files, run `python scripts/manage.py install --parts roles --role ao_deepseek_worker`. This installs the synchronous wrapper, async MCP server, durable job store and process-tree guard under that Codex home; it does not edit any Codex configuration. The installer refuses a conflicting existing file unless `--replace` is explicitly supplied, and preserves replaced content in a recoverable backup.
 
+### Global async MCP
+
+Choose user-wide setup in [the setup skill](../skills/adaptive-orchestrator-setup/SKILL.md#user-wide-setup-explicit-choice-only) to register stdio once in Codex home. Omit cwd so each Codex thread can launch in its own workspace. Keep the script and Python paths absolute. Check for same-name project overrides. Verify with `codex mcp get deepseek_async` and fresh sessions in two repositories. A global tool registration does not authorize sending any project data. Use only explicitly selected, shareable inputs.
+
+On Windows a full Codex App Server shutdown may terminate the worker tree. Reloading MCP while the host remains open and shutting down the entire host are different lifecycle events. Inspect unknown jobs manually. For independence from host shutdown use a separately launched project-scoped HTTP service.
+
 ### Optional asynchronous DeepSeek MCP bridge
 
 The MCP bridge avoids holding one long-running Codex tool call: `deepseek_task_start`
@@ -81,6 +87,61 @@ If the supervisor crashes, the bridge checks its lock and worker PID. An unknown
 attempt requires manual inspection and a new bounded task. For failed or timed-out
 jobs, inspect the patch and prior checks before setting `partial_reviewed=true`
 on follow-up. Missing or failed cleanup evidence blocks continuation.
+
+#### Opt-in long MCP tasks
+
+Budget mode is opt-in. On `deepseek_task_start`, supply `total_seconds` (`601` to
+`3600` wall seconds counted from first admission), `max_attempts` (`2` to `12`,
+including the first attempt) and a short `checkpoint_id` label together; partial
+budget fields are rejected. Each `timeout_seconds` must be at most `600` and is
+clipped to the remaining wall budget. The budget caps wrapper invocations and wall
+time, not dollars or tokens. Review time counts. Cleanup and artifact collection
+can finish after the deadline. A timed-out outer supervisor may leave an unknown
+outcome. Only completed and clean wrapper timeouts are eligible for continuation.
+A failed, unknown or cancelled checkpoint stops this chain. Root must be present
+to review each slice. No unattended restart is scheduled.
+
+Read `budget.remaining_seconds`, `budget.remaining_attempts` and the current
+`attempt` before continuing. Results include `history` with prior checkpoint IDs
+and artifact paths. Patches are cumulative against the original snapshot.
+Review the latest patch once rather than applying every cumulative patch.
+
+```json
+{
+  "task": "Implement the parser fix and run focused checks.",
+  "input_paths": ["src/parser.py"],
+  "permission_mode": "workspace-write",
+  "timeout_seconds": 600,
+  "total_seconds": 1800,
+  "max_attempts": 4,
+  "checkpoint_id": "parser-1"
+}
+```
+
+Acceptance is root-only. The root agent reviews returned artifacts and partial
+changes before continuing with `deepseek_task_followup`, sending `task_id`, a
+narrow task, `expected_attempt` (the previous attempt number), a new unique
+`checkpoint_id` and `partial_reviewed=true`, even when the previous checkpoint
+completed:
+
+```json
+{
+  "task_id": "task-...",
+  "task": "Fix only the failing edge case and report the diff.",
+  "expected_attempt": 1,
+  "checkpoint_id": "parser-2",
+  "partial_reviewed": true,
+  "timeout_seconds": 300
+}
+```
+
+Follow-up must use the same persisted DSH session, workspace and permission mode,
+and the prior attempt must have stopped cleanly. Stale attempts with an unexpected
+`expected_attempt` are rejected. The bridge never replays an attempt automatically,
+including after failure, timeout, cancellation or host shutdown. A host shutdown
+can terminate the supervisor, worker tree and cleanup processes; inspect status,
+artifacts and leftover processes before retrying, and never treat a host restart as
+acceptance. Work may still consume provider credits.
 
 #### Shared HTTP server and dashboard pilot
 

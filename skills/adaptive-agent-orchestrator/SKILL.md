@@ -84,6 +84,12 @@ For material security, auth, migration, concurrency, or cross-subsystem regressi
 
 Resolve material findings, verify fixes, then stop expanding checks once the affected acceptance criteria and required project gates pass. A deadline never turns failed or unrun checks into a pass. If completion is infeasible, report exactly what is complete, unverified, and blocked; seek an explicit scope change rather than silently dropping requirements.
 
+## Optional inline visualization
+
+Choose the work first. Small, low-risk tasks stay root-only (L0) by default. Skip UI and its supporting files for L0 and routine L1 unless the user requests a visual. A visual request never changes delegation. Honor text-only and machine-readable output requests.
+
+For explicit visual requests, or when parallel dependencies, a blocked handoff or mixed verification results are easier to inspect visually, read [inline snapshots](references/inline-visualization.md). Use the host's `visualize` skill when available. Otherwise give a concise text summary. Never require a graph file, extra worker, MCP server or plugin installation for presentation.
+
 ## Evidence and learning
 
 Use [task contract](assets/task-contract.md) and [run record](assets/run-record.md) when substantial coordination needs durable tracking or the user requests those artifacts; their files are not mandatory for every task. Report outcomes first, then verification and limits; include topology/model details when requested or when they explain a tradeoff.

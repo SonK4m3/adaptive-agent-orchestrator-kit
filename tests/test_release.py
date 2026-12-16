@@ -81,6 +81,7 @@ class ReleaseLifecycleTests(unittest.TestCase):
             for name in ('adaptive-agent-orchestrator', 'adaptive-orchestrator-setup'):
                 self.assertTrue((target / 'skills' / name / 'SKILL.md').is_file())
             self.assertTrue((target / 'skills/adaptive-agent-orchestrator/references/patterns.md').is_file())
+            self.assertTrue((target / 'skills/adaptive-agent-orchestrator/references/inline-visualization.md').is_file())
             self.assertFalse((target / 'skills/astra-orchestrator').exists())
             self.assertNotIn(b'adaptive-orchestrator-setup', appended)
             self.run_cli(manager, 'uninstall', '--target', str(target))

@@ -4,10 +4,15 @@ Bộ skill Codex cài được cho công việc phần mềm: chọn topology L0
 
 **Ưu tiên:** làm đúng, đủ yêu cầu → deadline/thời gian → token và chi phí.
 
+## Xem tiến độ trong chat
+
+Thử `$adaptive-agent-orchestrator Hiển thị các nhánh công việc và bằng chứng nghiệm thu ngay trong chat.`
+[Chế độ hiển thị](skills/adaptive-agent-orchestrator/references/inline-visualization.md) dùng Visualize nếu có. Khi thiếu công cụ hoặc bạn yêu cầu “chỉ văn bản”, Codex tóm tắt bằng chữ. Task nhỏ mặc định chỉ dùng Root, không cần giao diện. Dữ liệu phản ánh thời điểm trả lời, không tự cập nhật liên tục.
+
 ## Thành phần
 
 - Hai kit skill với mục đích riêng: `adaptive-agent-orchestrator` chỉ dùng cho task và `adaptive-orchestrator-setup` chỉ dùng cho cài đặt/cập nhật.
-- 10 sơ đồ Mermaid cho routing, root-only, focused, collaborative, full orchestration, debug, deadline, tiết kiệm, đổi scope và Jev-assisted.
+- 11 sơ đồ Mermaid cho routing, root-only, focused, collaborative, full orchestration, debug, deadline, tiết kiệm, đổi scope, Jev-assisted và review song song.
 - 9 role có namespace trong `profiles/adaptive/codex/agents/`, gồm `ao_deepseek_worker` để chuyển task giới hạn sang DSH; skill vẫn dùng được nếu không cài role.
 - Policy DeepSeek-first có điều kiện: task nhỏ hoặc delegation không phù hợp có thể ở Root; Codex fallback chọn theo năng lực và model pin thực tế; handoff có kiểm tra writer và nghiệm thu độc lập.
 - Hai profile tài nguyên: `adaptive` (capacity 4) và `adaptive-max-2-subagents` (capacity 2); dùng chung skill và model bindings hiện tại. Profile không ép topology.
@@ -30,6 +35,8 @@ npx skills add https://github.com/SonK4m3/adaptive-agent-orchestrator-kit --skil
 ```
 
 Hoặc gửi Codex toàn bộ [skill setup](skills/adaptive-orchestrator-setup/SKILL.md), kèm đường dẫn project đích. Skill bắt đầu bằng preview chỉ đọc và chờ duyệt trước khi ghi: cài skill runtime `adaptive-agent-orchestrator` vào `.agents/skills/`, role tùy chọn vào `.codex/agents/`, thêm routing runtime ở cuối `AGENTS.md` và giữ nội dung cũ; không cài đệ quy skill setup. Cap profile chỉ được merge vào `.codex/config.toml` khi đã duyệt; không sửa global config, root model/effort, approvals hay credentials. Khuyến nghị pilot `adaptive-max-2-subagents`, không ép số agent. JEV mặc định không bật và không phải điều kiện để dùng L0–L3. Lệnh cài remote chưa được chạy kiểm chứng trong thay đổi này.
+
+Để dùng chung cho mọi project, gửi `$adaptive-orchestrator-setup Cài ở phạm vi người dùng và đăng ký DeepSeek Async MCP global. Cho tôi xem trước thay đổi.` Xem [hướng dẫn](guides/INSTALLATION.md#global-async-mcp).
 
 Sau setup, mở chat Codex mới tại project và dùng `$adaptive-agent-orchestrator` cho task. Chỉ dùng `$adaptive-orchestrator-setup` khi cài đặt/cập nhật kit. Kiểm tra file không thay thế bằng chứng runtime discovery/dispatch.
 

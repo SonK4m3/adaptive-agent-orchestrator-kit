@@ -6,6 +6,11 @@ An installable Codex skill kit for software engineering. It chooses the smallest
 
 Diagrams in this repository are reference patterns, not executable workflows. Actual behavior comes from the skill instructions, installed agent definitions, and the subagent tools available in the active Codex runtime.
 
+## Inline status
+
+Ask `$adaptive-agent-orchestrator Show the workstreams and verification evidence inline.`
+The [snapshot policy](skills/adaptive-agent-orchestrator/references/inline-visualization.md) uses the host's optional Visualize capability. It falls back to text and keeps small tasks root-only by default. Use “text only” to opt out. Snapshots reflect observed evidence at response time. They do not monitor jobs in the background.
+
 ## What is included
 
 - Two kit skills with separate jobs: `adaptive-agent-orchestrator` only for tasks and `adaptive-orchestrator-setup` only for install/update.
@@ -74,6 +79,8 @@ The skill also includes separate diagrams for common cases, such as tracing comp
 
 ### AI-guided project-local setup
 
+For all projects, ask `$adaptive-orchestrator-setup Install user-wide and register DeepSeek Async MCP globally. Preview first.` See [global setup](guides/INSTALLATION.md#global-async-mcp).
+
 Install the setup skill from this repository's published revision using the Skills CLI:
 
 ```sh
@@ -92,7 +99,7 @@ The skill inspects configuration and conflicts before writes, then waits for app
 the preview. It installs the `adaptive-agent-orchestrator` runtime skill under project
 `.agents/skills/`, optional roles under `.codex/agents/`, and appends portable runtime
 routing to `AGENTS.md`. The setup skill is not installed recursively. Applying the
-profile cap to project `.codex/config.toml` is an explicit reviewed merge. It never changes
+profile cap to project `.codex/config.toml` is an explicit reviewed merge. Project-local mode preserves
 global settings. JEV is not required for any orchestration level. New-session runtime
 loading still needs verification. The Skills CLI command requires this addition to be
 published; it is not a claim that a remote install was tested.

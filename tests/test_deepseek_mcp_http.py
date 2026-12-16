@@ -63,6 +63,11 @@ class SharedHttpServerTests(unittest.TestCase):
                 tools = asyncio.run(app.list_tools())
                 start = next(tool for tool in tools if tool.name == "deepseek_task_start")
                 self.assertNotIn("workspace", start.inputSchema.get("properties", {}))
+                self.assertTrue({"total_seconds", "max_attempts", "checkpoint_id"}
+                                <= start.inputSchema["properties"].keys())
+                follow = next(tool for tool in tools if tool.name == "deepseek_task_followup")
+                self.assertTrue({"expected_attempt", "partial_reviewed", "checkpoint_id"}
+                                <= follow.inputSchema["properties"].keys())
                 self.assertEqual(start.meta["ui"]["resourceUri"], UI_URI)
                 resources = asyncio.run(app.list_resources())
                 self.assertIn(UI_URI, [str(resource.uri) for resource in resources])

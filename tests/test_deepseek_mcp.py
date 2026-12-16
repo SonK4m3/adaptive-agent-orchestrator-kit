@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import json
 from pathlib import Path
+from unittest.mock import patch
 import subprocess
 import sys
 import tempfile
@@ -23,6 +24,7 @@ sid = "session-fake"
 if "--session-id" in args:
     sid = args[args.index("--session-id") + 1]
 task = sys.stdin.read()
+if task == "switch": sid = "wrong-session"
 progress.write_text(json.dumps({"event_type":"session","session_id":sid,"observed_at":"now"})+"\n", encoding="utf-8")
 if task == "sleep":
     time.sleep(20)
@@ -237,6 +239,98 @@ class DeepSeekMcpTests(unittest.TestCase):
             stopped = peer.cancel(task_id)
             peer.close()
         self.assertEqual(stopped["status"], "cancelled")
+
+    def budgeted(self, first="first", attempts=3):
+        args = dict(task=first, input_paths=["src"], checkpoint_id="cp1",
+                    total_seconds=3600, max_attempts=attempts)
+        task_id = self.manager.call("deepseek_task_start", args)["task_id"]
+        self.wait_terminal(task_id)
+        return task_id
+
+    def test_long_task_review_replay_session_and_budget(self):
+        task_id = self.budgeted(first="timeout", attempts=2)
+        previous = self.manager.result(task_id)
+        self.assertEqual(previous["status"], "timed_out")
+        old_patch = Path(previous["patch_path"]).read_bytes()
+        args = dict(task_id=task_id, task="finish", checkpoint_id="cp2",
+                    partial_reviewed=True, expected_attempt=1)
+        for replacement in (dict(partial_reviewed=False), dict(expected_attempt=0),
+                            dict(expected_attempt=True), dict(checkpoint_id="cp1"),
+                            dict(max_attempts=12), dict(checkpoint_id=None)):
+            with self.assertRaises((BridgeError, JobStoreError)):
+                self.manager.call("deepseek_task_followup", args | replacement)
+        peer = PersistentManager(JobStore(self.root), self.worker, workspace_root=self.source)
+        peer.call("deepseek_task_followup", args)
+        self.assertEqual(peer.wait(task_id, 8)["status"], "completed")
+        result = peer.result(task_id)
+        self.assertEqual(result["budget"]["remaining_attempts"], 0)
+        self.assertEqual(result["session_id"], previous["session_id"])
+        self.assertEqual(result["history"][0]["checkpoint_id"], "cp1")
+        self.assertEqual(Path(result["history"][0]["patch_path"]).read_bytes(), old_patch)
+        self.assertNotEqual(result["patch_path"], previous["patch_path"])
+        with self.assertRaisesRegex(BridgeError, "stale"):
+            peer.call("deepseek_task_followup", args)
+        with self.assertRaisesRegex(BridgeError, "exhausted"):
+            peer.call("deepseek_task_followup", args | dict(expected_attempt=2, checkpoint_id="cp3"))
+        self.assertEqual(peer.status(task_id)["attempt"], 2)
+
+    def test_remaining_wall_time_includes_review_and_never_resets(self):
+        task_id = self.budgeted()
+        start = self.manager.status(task_id)["budget"]["started_at"]
+        args = dict(task_id=task_id, task="finish", checkpoint_id="cp2",
+                    partial_reviewed=True, expected_attempt=1)
+        with patch("deepseek_jobs.time.time", return_value=start + 3540):
+            self.manager.call("deepseek_task_followup", args)
+            self.wait_terminal(task_id)
+            self.assertEqual(self.manager.result(task_id)["timeout_seconds"], 60)
+        for instant in (start + 3600, start - 1):
+            with patch("deepseek_jobs.time.time", return_value=instant):
+                with self.assertRaisesRegex(BridgeError, "budget exhausted"):
+                    self.manager.call("deepseek_task_followup", args | dict(expected_attempt=2, checkpoint_id="cp3"))
+        self.assertEqual(self.manager.status(task_id)["attempt"], 2)
+
+    def test_unexpected_session_stops_chain(self):
+        task_id = self.budgeted()
+        args = dict(task_id=task_id, task="switch", checkpoint_id="cp2",
+                    partial_reviewed=True, expected_attempt=1)
+        self.manager.call("deepseek_task_followup", args)
+        self.assertEqual(self.wait_terminal(task_id)["status"], "failed")
+        self.assertEqual(self.manager.result(task_id)["failure_layer"], "protocol")
+        with self.assertRaisesRegex(BridgeError, "stopped"):
+            self.manager.call("deepseek_task_followup", args | dict(expected_attempt=2, checkpoint_id="cp3"))
+
+    def test_six_checkpoints_share_one_hour_and_keep_evidence(self):
+        task_id = self.budgeted(attempts=7)
+        start = self.manager.status(task_id)["budget"]["started_at"]
+        for attempt in range(2, 7):
+            with patch("deepseek_jobs.time.time", return_value=start + 600 * (attempt - 1)):
+                self.manager.call("deepseek_task_followup", dict(
+                    task_id=task_id, task=f"step {attempt}", checkpoint_id=f"cp{attempt}",
+                    expected_attempt=attempt - 1, partial_reviewed=True))
+                self.assertEqual(self.wait_terminal(task_id)["status"], "completed")
+                result = self.manager.result(task_id)
+                self.assertEqual(result["budget"]["remaining_seconds"], 3600 - 600 * (attempt - 1))
+                self.assertEqual(result["timeout_seconds"], 600)
+        self.assertEqual(len(result["history"]), 5)
+        for item in result["history"]:
+            evidence = json.loads(Path(item["result_path"]).read_text())
+            self.assertEqual(evidence["checkpoint_id"], item["checkpoint_id"])
+            self.assertEqual(evidence["session_id"], result["session_id"])
+        with patch("deepseek_jobs.time.time", return_value=start + 3600):
+            with self.assertRaisesRegex(BridgeError, "exhausted"):
+                self.manager.call("deepseek_task_followup", dict(
+                    task_id=task_id, task="late", checkpoint_id="cp7",
+                    expected_attempt=6, partial_reviewed=True))
+
+    def test_invalid_budget_never_spawns(self):
+        args = dict(task="small", input_paths=["src"], total_seconds=1800,
+                    max_attempts=4, checkpoint_id="first")
+        for override in (dict(max_attempts=13), dict(max_attempts=None),
+                         dict(total_seconds=3601), dict(total_seconds=600),
+                         dict(checkpoint_id="../bad"), dict(timeout_seconds=601)):
+            with self.assertRaises(BridgeError):
+                self.manager.call("deepseek_task_start", args | override)
+        self.assertEqual(self.manager.list(), [])
 
     def test_worker_timeout_maps_to_durable_timed_out_state(self):
         state = self.manager.start(task="timeout", input_paths=["src"], workspace=str(self.source))

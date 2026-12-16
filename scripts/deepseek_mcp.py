@@ -13,7 +13,7 @@ import threading
 import time
 import zipfile
 
-from deepseek_jobs import JobStore, JobStoreError, default_job_root, read_progress_file
+from deepseek_jobs import LABEL_RE, remaining_seconds, JobStore, JobStoreError, default_job_root, read_progress_file
 from deepseek_worker import child_environment
 from process_guard import spawn_process
 
@@ -234,6 +234,8 @@ TOOL_DEFINITIONS = [
          "workspace": {"type": "string"},
          "permission_mode": {"type": "string", "enum": ["read-only", "workspace-write"]},
          "timeout_seconds": {"type": "integer", "minimum": 1, "maximum": MAX_TIMEOUT_SECONDS},
+         "total_seconds": {"type": "integer", "minimum": 601, "maximum": 3600},
+         "max_attempts": {"type": "integer", "minimum": 2, "maximum": 12},
          "checkpoint_id": {"type": "string"}}, "required": ["task", "input_paths"], "additionalProperties": False}},
     {"name": "deepseek_task_status", "description": "Read durable status and last sanitized progress for a DSH task.",
      "inputSchema": {"type": "object", "properties": {"task_id": {"type": "string"}}, "required": ["task_id"]}},
@@ -244,6 +246,7 @@ TOOL_DEFINITIONS = [
     {"name": "deepseek_task_followup", "description": "Continue a stopped task's persisted DSH session with a new, focused prompt.",
      "inputSchema": {"type": "object", "properties": {
          "task_id": {"type": "string"}, "task": {"type": "string", "minLength": 1},
+         "expected_attempt": {"type": "integer", "minimum": 1},
          "partial_reviewed": {"type": "boolean"},
          "checkpoint_id": {"type": "string"}, "permission_mode": {"type": "string", "enum": ["read-only", "workspace-write"]},
          "timeout_seconds": {"type": "integer", "minimum": 1, "maximum": MAX_TIMEOUT_SECONDS}},
@@ -318,6 +321,10 @@ class JobManager:
             "task_id", "status", "created_at", "updated_at",
             "requested_permission_mode", "attempt", "session_id", "last_progress",
             "checkpoint_id", "failure_layer", "final_reason", "exit_code", "result_path", "patch_path")}
+        if "budget" in record:
+            budget = record["budget"]
+            result["budget"] = dict(budget, remaining_seconds=remaining_seconds(record),
+                                    remaining_attempts=budget["max_attempts"] - record["attempt"])
         if "heartbeat_age_seconds" in record:
             result["heartbeat_age_seconds"] = record["heartbeat_age_seconds"]
         result["input_count"] = len(record.get("input_paths", []))
@@ -347,13 +354,19 @@ class JobManager:
     def start(self, *, task: str, input_paths: list[str], workspace: str | None = None,
               permission_mode: str = "read-only", timeout_seconds: int = 600,
               checkpoint_id: str | None = None, task_id: str | None = None,
-              session_id: str | None = None, partial_reviewed: bool = False) -> dict:
+              session_id: str | None = None, partial_reviewed: bool = False,
+              total_seconds=None, max_attempts=None, expected_attempt=None) -> dict:
         if not isinstance(task, str) or not task.strip() or len(task.encode("utf-8")) > MAX_TASK_BYTES:
             raise BridgeError("task must be non-empty UTF-8 text within the 512 KiB limit")
-        if not isinstance(timeout_seconds, int) or not 1 <= timeout_seconds <= MAX_TIMEOUT_SECONDS:
+        if type(timeout_seconds) is not int or not 1 <= timeout_seconds <= MAX_TIMEOUT_SECONDS:
             raise BridgeError("timeout_seconds must be between 1 and 600")
         if permission_mode not in {"read-only", "workspace-write"}:
             raise BridgeError("unsupported permission mode")
+        if total_seconds is not None or max_attempts is not None:
+            if (task_id is not None or type(total_seconds) is not int or not 601 <= total_seconds <= 3600
+                    or type(max_attempts) is not int or not 2 <= max_attempts <= 12
+                    or not isinstance(checkpoint_id, str) or not LABEL_RE.fullmatch(checkpoint_id)):
+                raise BridgeError("start requires total_seconds 601..3600, max_attempts 2..12 and checkpoint_id")
         source = Path(workspace or self.workspace_root).expanduser().resolve(strict=True)
         if source != self.workspace_root:
             raise BridgeError("workspace must match the configured project")
@@ -366,6 +379,28 @@ class JobManager:
                 self._record(task_id)
                 lease = leases.enter_context(claim_attempt(self.store.root, task_id))
                 record = self._record(task_id)
+                if "budget" in record or expected_attempt is not None:
+                    if type(expected_attempt) is not int or expected_attempt != record["attempt"]:
+                        raise BridgeError("missing or stale expected_attempt")
+                if "budget" in record:
+                    if partial_reviewed is not True:
+                        raise BridgeError("review checkpoint evidence and set partial_reviewed")
+                    if (record["status"] not in {"completed", "timed_out"}
+                            or record["failure_layer"] not in {None, "wrapper"}):
+                        raise BridgeError("long task stopped; inspect failure before replanning")
+                    directory = self._job_dir(task_id) / "artifacts" / f"attempt-{record['attempt']}"
+                    for key, name in (("patch_path", "changes.patch"), ("result_path", "result.json")):
+                        path = directory / name
+                        if (not path.is_file() or path.resolve() != path
+                                or record[key] != str(path)):
+                            raise BridgeError("checkpoint evidence missing or misplaced")
+                    evidence = self.result(task_id)
+                    if (evidence["reported_session"] != record["session_id"]
+                            or evidence["reported_attempt"] != record["attempt"]
+                            or evidence["reported_checkpoint"] != record["checkpoint_id"]):
+                        raise BridgeError("checkpoint evidence mismatch")
+                    if record["attempt"] >= record["budget"]["max_attempts"] or not remaining_seconds(record):
+                        raise BridgeError("long task budget exhausted")
                 if record["status"] not in {"completed", "failed", "timed_out"} or _pid_active(record["process_id"]):
                     raise BridgeError("previous process may still be active; inspect and stop it before resuming")
                 if not record["session_id"]:
@@ -383,7 +418,8 @@ class JobManager:
                 record = self.store.begin_attempt(task_id, session_id=record["session_id"],
                                                   checkpoint_id=checkpoint_id)
             else:
-                record = self.store.create(source, input_paths, permission_mode)
+                record = self.store.create(source, input_paths, permission_mode,
+                                           total_seconds=total_seconds, max_attempts=max_attempts)
                 task_id = record["task_id"]
                 lease = leases.enter_context(claim_attempt(self.store.root, task_id))
                 job_dir = self._job_dir(task_id)
@@ -397,6 +433,11 @@ class JobManager:
                     self.store.update(task_id, status="failed", failure_layer="mcp")
                     raise
                 record = self.store.begin_attempt(task_id, checkpoint_id=checkpoint_id)
+            if "budget" in record:
+                timeout_seconds = min(timeout_seconds, remaining_seconds(record))
+                if timeout_seconds < 1:
+                    self.store.update(task_id, status="failed", failure_layer="mcp")
+                    raise BridgeError("long task deadline reached")
             attempt = record["attempt"]
             progress_path = self._progress_path(task_id, attempt)
             cmd = [sys.executable, str(self.worker_script), "--permission-mode", permission_mode,
@@ -418,14 +459,19 @@ class JobManager:
                     proc.wait(timeout=5)
                     raise BridgeError("worker exited before accepting the task input") from exc
                 active = ActiveJob(proc, guard, threading.Event(), threading.Event())
+                active.expected_session = record.get("session_id")
+                active.budgeted = "budget" in record
+                active.deadline = (record["budget"]["started_at"] + record["budget"]["total_seconds"]
+                                   if active.budgeted else None)
                 self.active[task_id] = active
                 self.store.update(task_id, process_id=proc.pid)
                 active.thread = threading.Thread(target=self._monitor,
                     args=(task_id, attempt, timeout_seconds, active, lease), daemon=True)
                 active.thread.start()
                 leases.pop_all()
-            except (OSError, RuntimeError, BridgeError) as exc:
+            except (OSError, RuntimeError, BridgeError, JobStoreError) as exc:
                 if active is not None:
+                    self.active.pop(task_id, None)
                     try:
                         active.guard.close()
                     except OSError:
@@ -440,7 +486,10 @@ class JobManager:
         wrapper_timed_out = False
         try:
             try:
-                stdout, _stderr = active.proc.communicate(timeout=timeout_seconds + 20)
+                limit = timeout_seconds + 20
+                if active.deadline is not None:
+                    limit = min(limit, max(0, active.deadline - time.time()))
+                stdout, _stderr = active.proc.communicate(timeout=limit)
             except subprocess.TimeoutExpired:
                 wrapper_timed_out = True
                 try:
@@ -471,6 +520,16 @@ class JobManager:
             events = read_progress_file(self._progress_path(task_id, attempt))
             record = self.store.ingest_progress(task_id, events)
             session_id = report.get("session_id") or record.get("session_id")
+            if active.budgeted:
+                observed = report.get("session_id")
+                if not wrapper_timed_out and (not observed or (active.expected_session and observed != active.expected_session)
+                        or report.get("final_session_id") not in (None, observed)
+                        or report.get("protocol_errors") or report.get("job_failed")
+                        or (report.get("status") == "completed" and
+                            (active.proc.returncode != 0 or report.get("final_reason") != "completed"))):
+                    report.update(status="failed", failure_layer="protocol", answer=None)
+                report.update(attempt=attempt, checkpoint_id=record["checkpoint_id"],
+                              timeout_seconds=timeout_seconds)
             result_path, patch_path, outputs_zip, changed = _write_artifacts(
                 self._job_dir(task_id), attempt, report, stdout)
             report["changed_paths"] = changed
@@ -558,7 +617,14 @@ class JobManager:
         changed_paths = data.get("changed_paths", [])
         if not isinstance(changed_paths, list):
             changed_paths = []
-        return {"task_id": task_id, "status": record["status"], "failure_layer": record["failure_layer"],
+        details = {}
+        if "budget" in record:
+            details = dict(attempt=record["attempt"], checkpoint_id=record["checkpoint_id"],
+                           budget=self._public(record)["budget"], history=record["history"],
+                           reported_session=data.get("session_id"), reported_attempt=data.get("attempt"),
+                           reported_checkpoint=data.get("checkpoint_id"),
+                           timeout_seconds=data.get("timeout_seconds"))
+        return {**details, "task_id": task_id, "status": record["status"], "failure_layer": record["failure_layer"],
                 "session_id": record["session_id"], "final_reason": record["final_reason"],
                 "answer": answer[:MAX_RETURN_TEXT] if truncated else answer,
                 "answer_truncated": truncated, "changed_paths": changed_paths[:MAX_RETURN_PATHS],
@@ -601,7 +667,7 @@ class JobManager:
         if not isinstance(args, dict):
             raise BridgeError("tool arguments must be an object")
         if name == "deepseek_task_start":
-            if {"session_id", "task_id", "partial_reviewed"} & args.keys():
+            if {"session_id", "task_id", "partial_reviewed", "expected_attempt"} & args.keys():
                 raise BridgeError("use followup for persisted sessions")
             return self.start(**args)
         if name == "deepseek_task_status":
@@ -612,12 +678,15 @@ class JobManager:
             return self.wait(args["task_id"], args.get("wait_seconds", 0))
         if name == "deepseek_task_followup":
             args = dict(args)
+            if {"total_seconds", "max_attempts", "session_id", "workspace", "input_paths"} & args.keys():
+                raise BridgeError("follow-up cannot change budget, session or workspace")
             task_id = args.pop("task_id")
             record = self._record(task_id)
             return self.start(task_id=task_id, task=args.pop("task"), input_paths=record["input_paths"],
                               workspace=record["source_workspace"],
                               permission_mode=args.pop("permission_mode", record["requested_permission_mode"]),
                               timeout_seconds=args.pop("timeout_seconds", MAX_TIMEOUT_SECONDS),
+                              expected_attempt=args.pop("expected_attempt", None),
                               partial_reviewed=args.pop("partial_reviewed", False),
                               checkpoint_id=args.pop("checkpoint_id", None), session_id=record["session_id"])
         if name == "deepseek_task_result":
@@ -632,7 +701,8 @@ class PersistentManager(JobManager):
 
     def start(self, *, task: str, input_paths: list[str], workspace=None,
               permission_mode="read-only", timeout_seconds=600, checkpoint_id=None,
-              task_id=None, session_id=None, partial_reviewed=False):
+              task_id=None, session_id=None, partial_reviewed=False,
+              total_seconds=None, max_attempts=None, expected_attempt=None):
         if not isinstance(task, str) or not task.strip() or len(task.encode("utf-8")) > MAX_TASK_BYTES:
             raise BridgeError("invalid task size")
         if permission_mode not in ("read-only", "workspace-write"):
@@ -640,7 +710,8 @@ class PersistentManager(JobManager):
         request = dict(task=task, input_paths=input_paths, workspace=workspace,
                        permission_mode=permission_mode, timeout_seconds=timeout_seconds,
                        checkpoint_id=checkpoint_id, task_id=task_id, session_id=session_id,
-                       partial_reviewed=partial_reviewed)
+                       total_seconds=total_seconds, max_attempts=max_attempts,
+                       expected_attempt=expected_attempt, partial_reviewed=partial_reviewed)
         payload = json.dumps(request, ensure_ascii=False).encode("utf-8")
         if len(payload) > MAX_RPC_LINE_BYTES:
             raise BridgeError("request exceeds bridge limit")
@@ -756,7 +827,7 @@ def supervise(args) -> int:
                 active.done.wait(1)
             return 0
     except (ValueError, OSError, TypeError) as exc:
-        message = str(exc) if isinstance(exc, BridgeError) else "supervisor could not admit job"
+        message = str(exc) if isinstance(exc, (BridgeError, JobStoreError)) else "supervisor could not admit job"
         print(json.dumps({"error": message}), flush=True)
         return 1
     finally:

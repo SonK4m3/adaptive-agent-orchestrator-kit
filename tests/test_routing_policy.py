@@ -26,6 +26,23 @@ class RoutingPolicyTests(unittest.TestCase):
         self.assertIn('Model routing and delegation', entry)
         self.assertNotIn('For small or tightly coupled work, complete it at root', entry)
 
+    def test_inline_snapshot_is_optional_and_separates_acceptance(self):
+        entry = (RUNTIME / 'SKILL.md').read_text(encoding='utf-8')
+        section = entry.split('## Optional inline visualization')[1].split('## Evidence')[0]
+        for rule in ('root-only (L0)', 'Skip UI', 'never changes delegation',
+                     'text-only', 'references/inline-visualization.md'):
+            self.assertIn(rule, section)
+        guide = (RUNTIME / 'references/inline-visualization.md').read_text(encoding='utf-8')
+        self.assertIn('completed worker does not imply a passed criterion', guide)
+        self.assertIn('cannot render inline', guide)
+        fragment = guide.split('```html')[1].split('```')[0]
+        self.assertNotRegex(fragment, r'(?i)<(?:script|iframe)|https?://')
+        ids = re.findall(r' id="([^"]+)"', fragment)
+        self.assertEqual(len(ids), len(set(ids)))
+        self.assertEqual(len(re.findall('role="tab"', fragment)), 2)
+        for target in re.findall(r'aria-(?:controls|labelledby)="([^"]+)"', fragment):
+            self.assertIn(target, ids)
+
     def test_root_ownership_is_model_neutral(self):
         entry = (RUNTIME / 'SKILL.md').read_text(encoding='utf-8')
         self.assertIn('Root owns requirements, scope, planning, integration, diff review, and final acceptance regardless of its configured model.', entry)

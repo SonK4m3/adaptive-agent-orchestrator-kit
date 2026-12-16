@@ -1,6 +1,6 @@
 ---
 name: adaptive-orchestrator-setup
-description: Prepare the Adaptive Agent Orchestrator for Codex in an existing target repository, with a read-only setup preview, project-local installation and conflict checks. Use for installing or updating this kit, not ordinary coding tasks.
+description: Prepare the Adaptive Agent Orchestrator for Codex with a read-only preview and conflict checks. Default to project-local installation or choose user-wide Codex skills and optional DeepSeek Async MCP. Use for installing or updating this kit, not ordinary coding tasks.
 ---
 
 # Adaptive orchestrator setup
@@ -11,11 +11,32 @@ Use this project's source: https://github.com/SonK4m3/adaptive-agent-orchestrato
 
 ## Scope and safety
 
-- Resolve an existing target repository, distinct from the source checkout. Never infer the target from the kit directory. Ask if the target is missing or ambiguous.
-- Default to project-local skills in `.agents/skills/`, roles in `.codex/agents/`, and routing appended to the target's `AGENTS.md`. Do not alter global Codex home, global agents/instructions, shell aliases, credentials, providers, approvals or sandbox settings.
+- Offer project-local (default) or user-wide installation. Ask separately whether to enable DeepSeek Async MCP globally. If the user already selected a scope, honor it. Global registration exposes tools to all eligible projects and grants no permission to share private inputs.
+- For project-local setup, resolve an existing target repository, distinct from the source checkout. Never infer the target from the kit directory. Ask if the target is missing or ambiguous.
+- Default to project-local skills in `.agents/skills/`, roles in `.codex/agents/`, and routing appended to the target's `AGENTS.md`. Project-local mode must leave global settings untouched. In either mode preserve global instructions, shell aliases, credentials, providers, model pins, approvals and sandbox settings.
 - Start with a read-only preview. Show source revision, profile, model/effort bindings, each destination, conflicts and proposed diffs before target writes; wait for the user's approval unless that exact preview was already approved. Do not run the interactive wrappers: they default to Codex-home installation.
 - Preserve unrelated edits and incompatible files. Identical files are no-ops; different files require an explicit keep, backup-and-replace, or defer choice. Refuse symlinks/junctions/reparse points along destination paths. Never silently resolve a conflict with `--replace`.
 - Setup does not authorize model calls, JEV requests, benchmarks, commits, pushes or PRs. A plan/subscription is context, not proof of model access.
+
+## User-wide setup (explicit choice only)
+
+Use the trusted pinned source and release checks below. For this branch skip the project preview and project apply sections. Resolve the active Codex home from CODEX_HOME or ~/.codex. Inspect the receipt, both skill locations, existing roles, bridge scripts, managed policies and server overrides. Never print credentials. Preview only the selected changes and get approval as above.
+
+1. From the pinned source, run `python scripts/validate_package.py`. Install skills via `python scripts/manage.py install --parts skills --target "<CODEX_HOME>"`. For a selected DeepSeek bridge, verify Python 3.11+, Git and DSH discovery, then run `python scripts/manage.py install --parts roles --role ao_deepseek_worker --target "<CODEX_HOME>"`. Respect existing conflicts. Do not overwrite unrelated roles or add per-repo files.
+2. For approved global MCP registration, resolve the absolute Python executable with `python -c "import sys; print(sys.executable)"`. Inspect `codex mcp get deepseek_async` and the parsed Codex-home config. If identical, skip. If different, preview and resolve the conflict first. Back up config.toml outside skill discovery and verify bytes. Append just the table below using TOML-escaped absolute paths (forward slashes work on Windows). Never set a fixed cwd, API key or project path.
+
+```toml
+[mcp_servers.deepseek_async]
+command = "<ABSOLUTE_PYTHON>"
+args = ["<CODEX_HOME>/scripts/deepseek_mcp.py"]
+enabled = true
+startup_timeout_sec = 15
+tool_timeout_sec = 60
+```
+
+3. Parse TOML and verify only the requested table changed. Run `python scripts/manage.py doctor --target "<CODEX_HOME>"` and `codex mcp get deepseek_async`. On a failed config write restore the verified original if no concurrent edits occurred. To disable later, remove only this registration via `codex mcp remove deepseek_async`.
+4. Open fresh sessions in two independent trusted repositories. Confirm seven tools and workspace isolation. Only with explicit inference permission, start distinct read-only synthetic tasks with explicit absolute workspace matching the active cwd, check each list/result, denied cross-project reads and reconnect by original ID. If cwd differs, stop and report the mismatch. A full host shutdown can kill descendants on Windows. Never replay unknown jobs automatically.
+5. Report actual checks, backup, gaps and the next-session prompt. Stop here. Never run project registration as part of global setup.
 
 ## Prepare and preview
 
@@ -55,7 +76,7 @@ On setup/update invocation, unless the user requested offline operation, run `py
 
 If a newer stable release exists, offer an explicit choice to keep local source or download the newer release. After approval, use `python scripts/update.py --stage-dir "<NEW_TEMP_SOURCE_PATH>"` and answer its download prompt only for that approved release. The path must not exist and its parent must exist. This validates a bounded generated ZIP archive, matching VERSION and manifest; it never runs the downloaded installer. If the release changed between check and stage, obtain approval for the new tag before answering. Review the staged source and its setup skill, then repeat the target preview/conflict checks above before applying it project-locally. A download approval is not replacement approval. Do not invoke `update.py` without `--stage-dir` from this workflow: its interactive handoff runs the Codex-home installer, not this project-local procedure.
 
-Record staged-source location/version and remove the temporary source after the reviewed setup finishes. Scratch downloads are cleaned automatically; caller-owned staged source persists for review. Leave the old checkout and global configuration untouched. A current source version does not prove target files are current: compare selected installed components against the pinned source. Do not turn a failed download into an unannounced local install.
+Record staged-source location/version and remove the temporary source after the reviewed setup finishes. Scratch downloads are cleaned automatically; caller-owned staged source persists for review. Leave the old checkout untouched and preserve settings outside the approved scope. A current source version does not prove target files are current: compare selected installed components against the pinned source. Do not turn a failed download into an unannounced local install.
 
 ## Verify and hand off
 
