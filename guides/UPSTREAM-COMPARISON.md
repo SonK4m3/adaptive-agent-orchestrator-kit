@@ -58,7 +58,7 @@ Upstream is observed to install a selected project profile into a target reposit
 
 The local installer has a separate safety contract:
 
-- installs one or both self-contained skill entrypoints and optionally namespaced ao_*.toml roles;
+- installs both kit skills by default (`adaptive-agent-orchestrator` for tasks and `adaptive-orchestrator-setup` for install/update), or only `adaptive-agent-orchestrator` with `--skill adaptive-agent-orchestrator`, and optionally namespaced ao_*.toml roles;
 - validates the release manifest and staged tree hashes before replacement;
 - records hashes only for managed components in .adaptive-agent-orchestrator/install.json;
 - uses recoverable backups and receipts for replacement, uninstall, and restore;
@@ -67,35 +67,35 @@ The local installer has a separate safety contract:
 
 These receipt and backup guarantees are local implementation claims backed by local installer/tests, not claims about upstream.
 
-## Entrypoints, optional roles, and layout
+## Skills, optional roles, and layout
 
-Both local entrypoints are supported:
+The kit ships exactly two skills:
 
-- $adaptive-agent-orchestrator
-- $astra-orchestrator
+- `adaptive-agent-orchestrator` only for tasks;
+- `adaptive-orchestrator-setup` only for install/update.
 
-They carry equivalent adaptive guidance. Roles are optional; either skill remains usable with default runtime subagent types when role files are absent or unavailable. Installing both aliases does not imply two topologies.
+`manage.py install` defaults to both kit skills; pass `--skill adaptive-agent-orchestrator` for the runtime skill only. `register_project.py` routes only the runtime skill. Roles are optional; the runtime skill remains usable with default runtime subagent types when role files are absent or unavailable. The local `astra-orchestrator` alias is no longer used or documented; a previously installed alias is left untouched, and legacy `AGENTS.md` routing should be reviewed manually.
 
 The layout is:
 
     profiles/
     guides/
-    skills/                 # shared, self-contained aliases
+    skills/                 # runtime task skill and install/update setup skill
     scripts/
     tests/
     eval/                   # behavioral evaluation
     profiles/adaptive/codex/agents/
 
-Role definitions live under profiles/adaptive/codex/agents/. Both resource profiles share these bindings and the skills/ entrypoints. See [profiles](PROFILES.md) and [migration](MIGRATION.md).
+Role definitions live under profiles/adaptive/codex/agents/. Both resource profiles share these bindings and the two kit skills. See [profiles](PROFILES.md) and [migration](MIGRATION.md).
 
 ## Sources inspected and limits
 
 Local:
 
 - guides/ORCHESTRATION-POLICY.md, the current successor to the requested docs/ORCHESTRATION-RELIABILITY.md;
-- skills/adaptive-agent-orchestrator/SKILL.md and skills/astra-orchestrator/SKILL.md;
-- skills/*/assets/{task-contract,delegation-contract,run-record}.md;
-- skills/*/references/{patterns,evaluation,evidence,model-deadline,roles}.md;
+- skills/adaptive-agent-orchestrator/SKILL.md and skills/adaptive-orchestrator-setup/SKILL.md;
+- skills/adaptive-agent-orchestrator/assets/{task-contract,delegation-contract,run-record}.md;
+- skills/adaptive-agent-orchestrator/references/{patterns,evaluation,evidence,model-deadline,roles}.md;
 - guides/INSTALLATION.md;
 - scripts/manage.py, scripts/setup.py, tests/test_manage.py, and tests/test_setup.py;
 - eval/scenarios/orchestration.md and docs/validation/ORCHESTRATION-RUN-2026-10-01.md.
@@ -107,4 +107,3 @@ Upstream:
 - [upstream setup.ps1](https://github.com/donvito/codex-astra-luna-orchestrator/blob/main/setup.ps1).
 
 Runtime success, effective model selection and comparative reliability require direct execution evidence; source inspection alone does not establish them.
-

@@ -7,7 +7,7 @@ import unittest
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / 'scripts'))
-from validate_package import validate_navigation
+from validate_package import validate_navigation, validate_frontmatter
 
 
 class NavigationTests(unittest.TestCase):
@@ -16,6 +16,12 @@ class NavigationTests(unittest.TestCase):
         self.addCleanup(self.tmp.cleanup)
         self.skill = Path(self.tmp.name) / 'installed-skill'
         shutil.copytree(ROOT / 'skills/adaptive-agent-orchestrator', self.skill)
+
+    def test_invalid_description_rejected(self):
+        path = self.skill / "SKILL.md"
+        path.write_text("---\nname: installed-skill\ndescription: Routing: unsafe\n---\n")
+        with self.assertRaises(AssertionError):
+            validate_frontmatter(path)
 
     def test_installed_skill_has_no_package_dependency(self):
         validate_navigation(self.skill)

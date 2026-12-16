@@ -8,7 +8,7 @@ Diagrams in this repository are reference patterns, not executable workflows. Ac
 
 ## What is included
 
-- Two self-contained orchestration entrypoints: `adaptive-agent-orchestrator` and `astra-orchestrator`, plus the installable `adaptive-orchestrator-setup` skill.
+- Two kit skills with separate jobs: `adaptive-agent-orchestrator` only for tasks and `adaptive-orchestrator-setup` only for install/update.
 - Eleven Mermaid diagrams, including optional bounded review fan-out for large or materially risky changes.
 - Nine optional, namespaced agent definitions, including `ao_deepseek_worker` for a bounded external DSH handoff.
 - Conditional DeepSeek-first coding policy with root-direct handling for trivial or unsuitable delegation, model-neutral Codex fallback, exclusive writer handoff, and independent acceptance.
@@ -18,7 +18,7 @@ Diagrams in this repository are reference patterns, not executable workflows. Ac
 - Interactive Windows, macOS, and Linux setup wrappers backed by a Python 3.11+ standard-library installer.
 - Package integrity checks, installation doctor, recoverable replacement/uninstall, and a SHA-256 release checksum.
 
-The two skills have equivalent orchestration guidance. Install either one or both. Agent role files are optional: the skill remains usable with the default Codex subagent types if the named roles are not installed or unavailable.
+Use `adaptive-agent-orchestrator` only for tasks and `adaptive-orchestrator-setup` only for installing or updating the kit. Agent role files are optional: the runtime skill remains usable with the default Codex subagent types if the named roles are not installed or unavailable.
 
 ## Repository layout
 
@@ -26,7 +26,7 @@ The two skills have equivalent orchestration guidance. Install either one or bot
 profiles/                 # Resource presets and shared namespaced roles
   adaptive/codex/agents/
   adaptive-max-2-subagents/
-skills/                   # Two orchestration entrypoints and project setup skill
+skills/                   # Runtime task skill and install/update setup skill
 guides/                   # Install, profiles, policy and upstream comparison
 scripts/                  # Setup, lifecycle, build, validation and live-run tooling
 tests/                    # Tooling and extracted-release lifecycle tests
@@ -68,7 +68,7 @@ flowchart TD
 | L2 — Collaborative | Root plus up to two independent agents | Work has separate outputs and safe ownership; agree shared interfaces first. |
 | L3 — Staged | Root coordinates only the necessary specialists | Multiple workstreams, material risk, or independent testing/review justify staged orchestration. No fixed role count is required. |
 
-The skill also includes separate diagrams for common cases, such as tracing competing bug hypotheses with one fix owner, preserving a verification window under a deadline, or adapting after a scope change. See [`skills/astra-orchestrator/references/patterns.md`](skills/astra-orchestrator/references/patterns.md).
+The skill also includes separate diagrams for common cases, such as tracing competing bug hypotheses with one fix owner, preserving a verification window under a deadline, or adapting after a scope change. See [`skills/adaptive-agent-orchestrator/references/patterns.md`](skills/adaptive-agent-orchestrator/references/patterns.md).
 
 ## Install
 
@@ -89,8 +89,9 @@ use the two-subagent capacity profile, and leave JEV off.
 ```
 
 The skill inspects configuration and conflicts before writes, then waits for approval of
-the preview. It installs orchestration skills under project `.agents/skills/`, optional
-roles under `.codex/agents/`, and appends portable routing to `AGENTS.md`. Applying the
+the preview. It installs the `adaptive-agent-orchestrator` runtime skill under project
+`.agents/skills/`, optional roles under `.codex/agents/`, and appends portable runtime
+routing to `AGENTS.md`. The setup skill is not installed recursively. Applying the
 profile cap to project `.codex/config.toml` is an explicit reviewed merge. It never changes
 global settings. JEV is not required for any orchestration level. New-session runtime
 loading still needs verification. The Skills CLI command requires this addition to be
@@ -135,19 +136,19 @@ python3 scripts/setup.py
 
 ### Setup prompts
 
-The installer asks for a resource profile, skill entrypoint(s), optional roles, an optional named runtime preset, the Codex home, and a project directory for skill routing. Named preset installation defaults to No. Press Enter at the Codex-home prompt to use `$CODEX_HOME`, if set, or `~/.codex` otherwise. At the separate project prompt, Enter skips registration. The installer validates the package, checks for conflicts, and runs an offline integrity check after installation.
+The installer asks for a resource profile, optional roles, an optional named runtime preset, the Codex home, and a project directory for skill routing. It installs both kit skills by default; use `manage.py install --skill adaptive-agent-orchestrator` for the runtime skill only. Named preset installation defaults to No. Press Enter at the Codex-home prompt to use `$CODEX_HOME`, if set, or `~/.codex` otherwise. At the separate project prompt, Enter skips registration. The installer validates the package, checks for conflicts, and runs an offline integrity check after installation.
 
 On a different existing component, setup asks before replacing it. Replacement creates a recoverable backup. The installer does not edit base `config.toml`, another skill/agent, or project configuration. If a project is selected, setup appends a clearly marked routing block to its `AGENTS.md`, preserving existing content; identical reruns do nothing and changed blocks are never overwritten. An optional named preset is installed as a separate file and only activated in a new CLI session via `codex -p NAME`.
 
 To install non-interactively, for example:
 
 ```sh
-python3 scripts/manage.py install --skill both --parts all
+python3 scripts/manage.py install --parts all
 python3 scripts/manage.py doctor
-python3 scripts/register_project.py --project /path/to/project --skill both
+python3 scripts/register_project.py --project /path/to/project
 ```
 
-Useful options include `--skill astra-orchestrator`, `--skill adaptive-agent-orchestrator`, `--parts skills`, and `--target PATH`. See [`guides/INSTALLATION.md`](guides/INSTALLATION.md) for details.
+`manage.py install` defaults to both kit skills (`adaptive-agent-orchestrator` and `adaptive-orchestrator-setup`); pass `--skill adaptive-agent-orchestrator` to install only the runtime skill. `register_project.py` routes only `adaptive-agent-orchestrator` and never routes the setup skill. Useful options include `--parts skills` and `--target PATH`. See [`guides/INSTALLATION.md`](guides/INSTALLATION.md) for details.
 
 To opt into the lower-capacity preset:
 
@@ -166,7 +167,7 @@ By default, the kit installs into the Codex home, not into a target project:
 <CODEX_HOME>/
 ├── skills/
 │   ├── adaptive-agent-orchestrator/
-│   └── astra-orchestrator/
+│   └── adaptive-orchestrator-setup/
 ├── agents/
 │   ├── ao_explorer.toml
 │   ├── ao_researcher.toml
@@ -189,11 +190,11 @@ By default, the kit installs into the Codex home, not into a target project:
     └── install.json
 ```
 
-`<CODEX_HOME>` is `$CODEX_HOME` when configured, otherwise `~/.codex`. `--target PATH` overrides it. The receipt tracks only components managed by this installer; unrelated files and Codex settings are left alone. The optional `ao_deepseek_worker` role can use the synchronous CLI wrapper or, when explicitly configured, the async MCP bridge. The bridge returns a durable task ID and a reviewable patch from an isolated job workspace; it never applies changes to the source checkout. Select `--parts roles` (or all) to install the role and helper scripts. DeepSeek sees the task and selected repository inputs, so do not delegate secrets. DSH permission enforcement remains unverified, and the isolated workspace is not an OS sandbox. The optional Streamable HTTP pilot adds a shared job manager and MCP Apps dashboard for clients connected to the same local server; it has no authentication and must not be exposed remotely. See [installation details](guides/INSTALLATION.md#optional-asynchronous-deepseek-mcp-bridge) and the [team onboarding guide](guides/DEEPSEEK-CODEX-ONBOARDING.md).
+`<CODEX_HOME>` is `$CODEX_HOME` when configured, otherwise `~/.codex`. `--target PATH` overrides it. The receipt tracks only components managed by this installer; unrelated files and Codex settings are left alone. The optional `ao_deepseek_worker` role can use the synchronous CLI wrapper or, when explicitly configured, the async MCP bridge. Accepted MCP jobs run under per-attempt supervisors. Reconnect after a client disconnect or MCP restart with the same workspace and job root. Closing the client does not cancel work or stop billing. The bridge returns a durable task ID and a reviewable patch from an isolated job workspace; it never applies changes to the source checkout. Select `--parts roles` (or all) to install the role and helper scripts. DeepSeek sees the task and selected repository inputs, so do not delegate secrets. DSH permission enforcement remains unverified, and the isolated workspace is not an OS sandbox. The optional Streamable HTTP pilot adds a shared job manager and MCP Apps dashboard for clients connected to the same local server; it has no authentication and must not be exposed remotely. See [installation details](guides/INSTALLATION.md#optional-asynchronous-deepseek-mcp-bridge) and the [team onboarding guide](guides/DEEPSEEK-CODEX-ONBOARDING.md).
 
 ## Use the skill
 
-After installation, start a new Codex session so it can discover the installed skill and agent definitions. In a coding request, invoke either entrypoint explicitly:
+After installation, start a new Codex session so it can discover the installed skills and agent definitions. Use `adaptive-orchestrator-setup` only for installation and updates. In a coding request, invoke the runtime skill explicitly:
 
 ```text
 $adaptive-agent-orchestrator
@@ -201,13 +202,6 @@ $adaptive-agent-orchestrator
 Implement the invoice export endpoint. First map the existing route and acceptance criteria.
 Choose the smallest useful subagent topology, keep file ownership clear, implement the change,
 and run the relevant tests. Report any requirement that remains unverified.
-```
-
-Or use the Astra-named alias:
-
-```text
-$astra-orchestrator Fix the cache invalidation bug in the notes feature. Trace the failure,
-implement the evidence-supported fix, and verify the original reproduction and regressions.
 ```
 
 Include the real deadline, budget limit, target behavior, and acceptance criteria when they matter. The orchestrator must not invent them. It keeps architecture and integration ownership at the root, and can add, reuse, or stop workstreams as the task evolves.
@@ -278,7 +272,7 @@ The default script handoff retains the existing Codex-home installer and its tar
 profile and replacement prompts. Neither mode changes global configuration or installs
 a background service. See [update safety and release requirements](guides/UPDATES.md).
 
-To update, run setup again from a newer release. If a different kit component exists, confirm replacement when prompted; the previous content is backed up under `<CODEX_HOME>/.adaptive-agent-orchestrator-backups/`.
+To update, run setup again from a newer release. If a different kit component exists, confirm replacement when prompted; the previous content is backed up under `<CODEX_HOME>/.adaptive-agent-orchestrator-backups/`. An older installed `astra-orchestrator` alias is left untouched and is no longer used for new tasks; manually review any legacy `AGENTS.md` skill-routing block that references it.
 
 Uninstall only receipt-managed components and preserve a backup:
 
@@ -304,9 +298,9 @@ For team measurement before/during/after tasks, the standalone `task-retro-surve
 
 - [Vietnamese README](README.vi.md)
 - [Installation details](guides/INSTALLATION.md)
-- [Patterns and diagrams](skills/astra-orchestrator/references/patterns.md)
-- [Roles and assignment boundaries](skills/astra-orchestrator/references/roles.md)
-- [Model and deadline policy](skills/astra-orchestrator/references/model-deadline.md)
+- [Patterns and diagrams](skills/adaptive-agent-orchestrator/references/patterns.md)
+- [Roles and assignment boundaries](skills/adaptive-agent-orchestrator/references/roles.md)
+- [Model and deadline policy](skills/adaptive-agent-orchestrator/references/model-deadline.md)
 - [Optional JEV workflow advisory and explicit live smoke](guides/JEV-ADVISORY.md)
 - [Validation results and limitations](VALIDATION.md)
 - [Scenario checklist](eval/scenarios/catalog.md)

@@ -274,7 +274,7 @@ class UpdateTests(unittest.TestCase):
         run_process = subprocess.run
         def actual_child(command, **kwargs):
             self.assertEqual(command[-1], '--skip-release-check')
-            return run_process(command, input=f'2\n3\ny\nn\n{target}\n\n', text=True, capture_output=True, **kwargs)
+            return run_process(command, input=f'2\ny\nn\n{target}\n\n', text=True, capture_output=True, **kwargs)
         with patch('builtins.input', side_effect=['y', 'y']), patch.object(update, 'fetch', return_value=self.source_zip()), patch.object(update.subprocess, 'run', side_effect=actual_child):
             self.assertEqual(update.handoff(self.info), 0)
         self.assertEqual(config.read_text(), 'model = "keep-root"\n')

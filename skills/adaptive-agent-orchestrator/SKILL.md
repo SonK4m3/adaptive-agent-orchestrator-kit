@@ -1,6 +1,6 @@
 ---
 name: adaptive-agent-orchestrator
-description: Hybrid coding orchestration: default to DeepSeek-first delegation with Astra/Luna fallback. Coordinate scope, exclusive ownership and independent verification; adapt topology to the task.
+description: "Hybrid coding orchestration: default to DeepSeek-first delegation with Astra/Luna fallback. Coordinate scope, exclusive ownership and independent verification; adapt topology to the task."
 ---
 
 # Adaptive coding orchestration — v3 routing policy
@@ -19,7 +19,7 @@ Consider this workflow without requiring an explicit invocation when coordinatio
 
 Inputs are the user's task, relevant project constraints, acceptance requirements and available runtime capabilities. When delegating, root briefly explains why the topology fits and each agent's concrete output and scope. Use graph records only to track coordination dependencies, ownership or handoffs, or when an audit is requested; a requested audit may also cover L0. Keep task status and missing evidence visible without prescribing a report file.
 
-The adaptive-agent-orchestrator and astra-orchestrator entrypoints share this policy; load only the selected entrypoint. Survey/retro is a separate workflow: do not activate it automatically. This skill does not authorize configuration changes, external writes or inference benchmarks beyond the user's task.
+Use adaptive-orchestrator-setup only for installation or updates. Survey/retro is a separate workflow: do not activate it automatically. This skill does not authorize configuration changes, external writes or inference benchmarks beyond the user's task.
 
 ## Priority contract
 
@@ -47,6 +47,18 @@ Separate complexity from independence. Inspect uncertainty, subsystem boundaries
 For straightforward L0 work, skip the pattern catalog and role bindings. Read only the matching section of [patterns](references/patterns.md) when a coordination pattern needs clarification; do not load all diagrams by default. Read [concrete roles](references/roles.md) before selecting a named agent, and [model and deadline policy](references/model-deadline.md) when choosing resources, handling a deadline or escalating. Load graph schemas and packet templates only when producing the corresponding artifacts. For unmeasured configurations, treat capability descriptions as hypotheses, not guaranteed speed or success.
 
 Use runtime-supported models and effort settings only. Existing custom roles may pin their model and effort. Do not claim a spawn override defeats such a pin. Where supported and authorized, use an unpinned/default role with a concrete role contract for a different model. Otherwise explain the constraint and choose a feasible route. Record configured, requested, and runtime-confirmed values separately; unknown effective models stay unknown. Never claim to switch the active root by editing configuration.
+
+## Routing decisions
+
+| Situation | Route |
+| --- | --- |
+| Tiny, low-risk work | Prefer L0 without extra agents or coordination artifacts unless requested. |
+| One bounded worker | Root plus one useful worker (L1) with a concrete output, write scope, acceptance checks and a bounded summary. |
+| Independent writes | Parallel workers (L2) with disjoint file ownership and frozen interfaces; root integrates and verifies the assembled result. |
+| Risk review | Add an independent read-only reviewer for material security, auth, migration, concurrency or cross-subsystem risk, and ask for its own bounded summary first. |
+| Blocked recovery | Reassess the blocker and change the hypothesis, contract, resources or ownership; stop or reassign obsolete work with observed stop or handoff evidence before a new writer resumes. |
+
+Every worker returns a bounded summary: outcome, changed paths, checks run and results, and material limits. Do not duplicate an investigation another workstream already covers. This table adds no mandatory artifacts and no model pins.
 
 ## Execute bounded work
 

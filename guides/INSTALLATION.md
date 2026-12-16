@@ -4,9 +4,9 @@ For AI-guided project-local installation, use [adaptive-orchestrator-setup](../s
 This is distinct from the existing Codex-home wrappers described below: project skills
 go in `.agents/skills/`, roles in `.codex/agents/`, and any concurrency setting is an
 explicit project-config merge. The setup skill does not silently invoke the global-default
-wrappers or install itself with the orchestration entrypoints.
+wrappers or copy itself into the target project.
 
-The installer requires Python 3.11+ and uses only the standard library. Run `./setup.sh` on macOS/Linux or `./setup.ps1` in Windows PowerShell for interactive setup. It asks which skill entrypoint(s), optional roles, and target Codex home to install, then runs the offline integrity check. It reads the package manifest before install and refuses missing, modified, or unlisted distributable files. distribution.json selects paths and permitted extensions; unrelated source artifacts are not installed. Use the extracted release directory as-is.
+The installer requires Python 3.11+ and uses only the standard library. Run `./setup.sh` on macOS/Linux or `./setup.ps1` in Windows PowerShell for interactive setup. It installs the runtime and setup skills, asks about optional roles and the target Codex home, then runs the offline integrity check. It reads the package manifest before install and refuses missing, modified, or unlisted distributable files. distribution.json selects paths and permitted extensions; unrelated source artifacts are not installed. Use the extracted release directory as-is.
 
 Setup also asks for a resource profile and an optional named preset, defaulting preset installation to No. Use --profile adaptive or --profile adaptive-max-2-subagents. Both reference the same role bindings and skills. --with-profile-config additionally installs <profile>.config.toml as a receipt-managed component; activate it in a new CLI session with codex -p <profile>. See [profile details](PROFILES.md). Existing base config.toml and project instructions are preserved.
 
@@ -54,24 +54,61 @@ uninstalling the optional role removes receipt-managed scripts, but does not edi
 Codex configuration. The synchronous worker remains available when this MCP server
 is not configured.
 
+Both transports scope all job operations to a single project. Start stdio with
+the project as its working directory. Use a local job store with OS file locking.
+An attempt holds its lock until completion. A second server skips locked jobs.
+After admission, a dedicated local supervisor owns the bounded wrapper, its
+timeout and artifacts. Closing Codex, losing the client connection or restarting
+MCP does not request cancellation. Work can keep using provider credits. Use
+`deepseek_task_cancel` and confirm a terminal status to stop a task.
+
+To reconnect, start either transport with the same resolved workspace and local
+job root. Use `deepseek_task_list` if the receipt was lost, then
+`deepseek_task_status`, `deepseek_task_wait` and `deepseek_task_result` with the
+original ID. A wait timeout leaves the worker running. The supervisor updates
+`heartbeat_age_seconds` through a per-attempt marker about once per second.
+A stale heartbeat alone never authorizes replay. Review the returned patch and
+recheck the current checkout before applying it.
+
+The default cap is three simultaneous attempts per job root. Excess submissions
+are rejected. Pending prompts are not queued on disk. The wrapper deadline
+(600 seconds maximum), provider failures, machine shutdown and host policies
+that kill all descendants still apply. For clients that forcibly terminate
+process trees, launch the loopback HTTP server independently of Codex.
+The synchronous CLI wrapper does not gain this lifecycle.
+
+If the supervisor crashes, the bridge checks its lock and worker PID. An unknown
+attempt requires manual inspection and a new bounded task. For failed or timed-out
+jobs, inspect the patch and prior checks before setting `partial_reviewed=true`
+on follow-up. Missing or failed cleanup evidence blocks continuation.
+
 #### Shared HTTP server and dashboard pilot
 
 The optional HTTP mode lets Codex and another MCP client use the same running job
 manager, so task IDs and lifecycle state are shared. Install its extra dependency
-with `python -m pip install -r requirements-mcp-http.txt`, then start it from the
+in a dedicated virtual environment from the kit directory with
+`python -m pip install -r requirements-mcp-http.txt` (MCP 1.x, >=1.28).
+Keep that environment active when starting the server from the
 target project:
 
 ```powershell
 python <CODEX_HOME>/scripts/deepseek_mcp_http.py --workspace-root <absolute-target-project>
 ```
 
-It binds to `127.0.0.1:8765` and exposes Streamable HTTP at `/mcp`. Configure both
-clients to this same endpoint. The server pins one workspace at startup; callers
+It binds to `127.0.0.1:8765` and exposes Streamable HTTP at `/mcp`. To use a
+different port in `1..65535`, pass `--port`:
+
+```powershell
+python <CODEX_HOME>/scripts/deepseek_mcp_http.py --workspace-root <absolute-target-project> --port 9001
+```
+
+The custom example exposes `http://127.0.0.1:9001/mcp`; the host stays fixed at
+`127.0.0.1` and the path stays `/mcp`. Configure both clients to this same endpoint.
+The server pins one workspace at startup; callers
 cannot choose arbitrary workspace paths. Its dashboard UI is returned with task
 tool results, while tools retain text/JSON results for hosts without MCP Apps UI.
-The stdio bridge remains available, but it is a separate manager; jobs started by
-it are not live-owned by the HTTP manager. Do not run both against the same job
-root while jobs are active.
+Both current transports can observe and request cancellation of the same job.
+Drain jobs before upgrading. Older servers can invalidate live job state.
 
 This is a local development pilot only. Do not expose the endpoint with a tunnel or
 public listener: this version has no authentication layer. ChatGPT's remote MCP
@@ -95,7 +132,7 @@ Interactive setup now asks for an existing project directory. After install and
 doctor succeed, it automatically appends a clearly marked routing block to that
 project's `AGENTS.md` (creates the file if missing). Enter skips this step; setup
 never guesses a project from the kit checkout or modifies global instructions.
-The block points to the selected installed skill(s), not package-source paths.
+The block links only to the installed adaptive-agent-orchestrator skill.
 It guides automatic consideration, small-task root-only behavior and conditional
 graph/report creation. It is guidance, not proof of runtime invocation.
 
@@ -105,8 +142,8 @@ For another project, or after a direct `manage.py install`, run:
 python scripts/register_project.py --project /path/to/project --target /path/to/codex-home --skill adaptive-agent-orchestrator
 ```
 
-`--target` defaults to `CODEX_HOME` or `~/.codex`; select `--skill both` only when
-both entrypoints are installed. The helper requires the selected installed files.
+`--target` defaults to `CODEX_HOME` or `~/.codex`. Registration requires the runtime skill.
+Existing blocks that reference a legacy alias require manual review before registration.
 Existing content is preserved byte-for-byte as a prefix, including BOM and line
 endings (UTF-8 or BOM-marked UTF-16). Identical reruns do nothing. Edited, duplicate
 or incomplete managed blocks stop registration without rewriting anything.

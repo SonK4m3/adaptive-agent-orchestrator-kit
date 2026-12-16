@@ -13,7 +13,7 @@ from pathlib import Path
 import sys
 from urllib.parse import quote
 
-from manage import SKILLS, assert_plain_path, codex_home
+from manage import RUNTIME_SKILL, assert_plain_path, codex_home
 
 START = "<!-- adaptive-agent-orchestrator-kit: routing v1 -->"
 END = "<!-- /adaptive-agent-orchestrator-kit: routing -->"
@@ -28,21 +28,17 @@ def plain_chain(path: Path) -> None:
 
 
 def routing_block(home: Path, skill: str, project: Path | None = None) -> str:
-    names = SKILLS if skill == "both" else (skill,)
-    if any(name not in SKILLS for name in names):
-        raise RuntimeError("Unknown skill selection")
-    links = []
-    for name in names:
-        source = (project / ".agents" if project else home) / "skills" / name / "SKILL.md"
-        plain_chain(source)
-        if not source.is_file():
-            raise RuntimeError(f"Selected installed skill is missing: {name}")
-        link = source.relative_to(project).as_posix() if project else source.as_posix()
-        links.append(f"[{name}]({quote(link, safe='/:')})")
-    selected = " or ".join(links)
+    if skill != RUNTIME_SKILL:
+        raise RuntimeError("Only adaptive-agent-orchestrator handles coding tasks")
+    source = (project / ".agents" if project else home) / "skills" / skill / "SKILL.md"
+    plain_chain(source)
+    if not source.is_file():
+        raise RuntimeError(f"Selected installed skill is missing: {skill}")
+    link = source.relative_to(project).as_posix() if project else source.as_posix()
+    selected = f"[{skill}]({quote(link, safe='/:')})"
     return "\n".join((START, "## Installed adaptive orchestration skill", "",
-        f"Consider {selected} when delegation is requested or independent outputs, context load or verification risk justify coordination. Read the linked SKILL.md before using it; " + ("these paths refer to project-local installed skills." if project else "these paths refer to the installed skills, not this project."), "",
-        "The two entrypoint names share one policy: select one, never load both by default. Skill selection does not require subagents. Keep small or tightly coupled tasks root-only; no graph, contract file or separate report is mandatory. Still state changes, actual checks and material limitations briefly.", "",
+        f"Consider {selected} when delegation is requested or independent outputs, context load or verification risk justify coordination. Read the linked SKILL.md before using it; " + ("this path refers to the project-local skill." if project else "this path refers to the installed skill."), "",
+        "Skill selection does not require subagents. Keep small or tightly coupled tasks root-only; no graph, contract file or separate report is mandatory. Still state changes, actual checks and material limitations briefly.", "",
         "When delegating, root explains the topology and each agent's concrete output and scope. Keep one writer per path and use independent verification where risk warrants it. Create graph records only for dependency/ownership/handoff tracking or a requested audit; read only relevant supporting resources.", "",
         "These instructions do not override project constraints or authorize external writes, configuration changes or benchmarks. Review/audit remains read-only unless implementation is requested. Survey/retro is separate and is not automatically enabled.", END))
 
@@ -58,7 +54,7 @@ def decode_existing(raw: bytes) -> tuple[str, str]:
     return text, "utf-8"
 
 
-def register_project(project: Path, home: Path, skill: str = "both", *, project_skills: bool = False) -> dict:
+def register_project(project: Path, home: Path, skill: str = RUNTIME_SKILL, *, project_skills: bool = False) -> dict:
     project = project.expanduser().absolute()
     plain_chain(project)
     if project == Path(project.anchor) or not project.is_dir():
@@ -109,7 +105,7 @@ def main(argv=None) -> int:
     location = parser.add_mutually_exclusive_group()
     location.add_argument("--target", help="Installed Codex home (same as manage.py --target)")
     location.add_argument("--project-skills", action="store_true", help="Link project .agents/skills with portable relative paths; do not use Codex home")
-    parser.add_argument("--skill", choices=(*SKILLS, "both"), default="both")
+    parser.add_argument("--skill", choices=(RUNTIME_SKILL,), default=RUNTIME_SKILL)
     args = parser.parse_args(argv)
     try:
         home = args.project.absolute() / ".codex" if args.project_skills else codex_home(args.target)

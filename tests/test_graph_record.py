@@ -22,12 +22,11 @@ class GraphTests(unittest.TestCase):
         self.assertEqual(validate_record(fixture('reassignment'), fixture('l0')), [])
 
     def test_portable_skill_example_matches_schema(self):
-        for alias in ('adaptive-agent-orchestrator', 'astra-orchestrator'):
-            doc = (ROOT / 'skills' / alias / 'assets/graph-record.md').read_text(encoding='utf-8')
-            examples = re.findall(r'```json\n(.*?)\n```', doc, re.DOTALL)
-            self.assertTrue(examples)
-            for example in examples:
-                self.assertEqual(validate_record(json.loads(example)), [])
+        doc = (ROOT / 'skills/adaptive-agent-orchestrator' / 'assets/graph-record.md').read_text(encoding='utf-8')
+        examples = re.findall(r'```json\n(.*?)\n```', doc, re.DOTALL)
+        self.assertTrue(examples)
+        for example in examples:
+            self.assertEqual(validate_record(json.loads(example)), [])
 
     def test_stop_request_is_not_confirmation(self):
         self.assertTrue(any('confirmed disposition' in e for e in validate_record(fixture('invalid-stop-request'))))

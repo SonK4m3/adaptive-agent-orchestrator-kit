@@ -11,8 +11,8 @@ import unittest
 
 SCRIPTS = Path(__file__).resolve().parents[1] / "scripts"
 sys.path.insert(0, str(SCRIPTS))
-from deepseek_jobs import JobStore
-from deepseek_mcp import BridgeError, JobManager, handle_rpc
+from deepseek_jobs import JobStore, JobStoreError
+from deepseek_mcp import BridgeError, JobManager, PersistentManager, handle_rpc
 
 
 FAKE_WORKER = r'''import json, pathlib, sys, time
@@ -54,7 +54,7 @@ class DeepSeekMcpTests(unittest.TestCase):
         self.root = root / "jobs"
         self.worker = root / "fake_worker.py"
         self.worker.write_text(FAKE_WORKER, encoding="utf-8")
-        self.manager = JobManager(JobStore(self.root), self.worker)
+        self.manager = JobManager(JobStore(self.root), self.worker, workspace_root=self.source)
         self.addCleanup(self.manager.close)
 
     def wait_terminal(self, task_id):
@@ -96,7 +96,7 @@ class DeepSeekMcpTests(unittest.TestCase):
         self.assertEqual(next_state["attempt"], 2)
         self.wait_terminal(task_id)
         self.assertEqual(self.manager.result(task_id)["answer"], "done: followup")
-        reloaded = JobManager(JobStore(self.root), self.worker)
+        reloaded = JobManager(JobStore(self.root), self.worker, workspace_root=self.source)
         self.addCleanup(reloaded.close)
         self.assertEqual(reloaded.status(task_id)["status"], "completed")
         self.assertEqual(reloaded.result(task_id)["session_id"], "session-fake")
@@ -136,7 +136,7 @@ class DeepSeekMcpTests(unittest.TestCase):
         # server remains alive until stdin closes, so the short worker can settle.
         first = subprocess.Popen([sys.executable, str(SCRIPTS / "deepseek_mcp.py"),
                                   "--job-root", str(self.root), "--worker-script", str(self.worker)],
-                                 stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                                 cwd=self.source, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
                                  text=True, encoding="utf-8")
         try:
             for request in requests:
@@ -175,6 +175,68 @@ class DeepSeekMcpTests(unittest.TestCase):
         cancelled = self.manager.cancel(state["task_id"])
         self.assertNotEqual(cancelled["status"], "running")
         self.assertFalse(self.manager.active)
+
+    def test_peer_cannot_recover_or_claim_live_attempt(self):
+        task_id = self.manager.start(task="sleep", input_paths=["src"])["task_id"]
+        peer = JobManager(JobStore(self.root), self.worker, workspace_root=self.source)
+        self.addCleanup(peer.close)
+        self.assertEqual(peer.status(task_id)["status"], "running")
+        with self.assertRaisesRegex(BridgeError, "locked"):
+            peer.start(task_id=task_id, task="duplicate", input_paths=["src"])
+        code = "from deepseek_mcp import claim_attempt; from pathlib import Path; import sys; claim_attempt(Path(sys.argv[1]), sys.argv[2])"
+        other = subprocess.run([sys.executable, "-c", code, str(self.root), task_id],
+                               cwd=SCRIPTS, capture_output=True, timeout=10)
+        self.assertNotEqual(other.returncode, 0)
+        self.assertIn(b"attempt is locked", other.stderr)
+        self.manager.cancel(task_id)
+
+    def test_other_workspace_cannot_read_or_modify_job(self):
+        task_id = self.manager.start(task="first", input_paths=["src"])["task_id"]
+        self.wait_terminal(task_id)
+        peer = JobManager(JobStore(self.root), self.worker, workspace_root=self.source.parent)
+        self.addCleanup(peer.close)
+        self.assertEqual(peer.list(), [])
+        for operation in (peer.status, peer.wait, peer.result, peer.cancel):
+            with self.assertRaises(JobStoreError):
+                operation(task_id)
+        with self.assertRaises(JobStoreError):
+            peer.call("deepseek_task_followup", dict(task_id=task_id, task="again"))
+        with self.assertRaises(BridgeError):
+            peer.start(task="wrong", workspace=str(self.source), input_paths=["src"])
+
+    def test_timeout_requires_review_and_clean_shutdown(self):
+        task_id = self.manager.start(task="timeout", input_paths=["src"])["task_id"]
+        state = self.wait_terminal(task_id)
+        args = dict(task_id=task_id, task="finish", input_paths=["src"])
+        with self.assertRaisesRegex(BridgeError, "partial_reviewed"):
+            self.manager.start(**args)
+        path = Path(state["result_path"])
+        report = json.loads(path.read_text())
+        path.write_text(json.dumps(dict(report, cleanup_errors=["guard_failed"])))
+        with self.assertRaisesRegex(BridgeError, "clean shutdown"):
+            self.manager.start(**args, partial_reviewed=True)
+        path.write_text(json.dumps(report))
+        self.manager.start(**args, partial_reviewed=True)
+        self.assertEqual(self.wait_terminal(task_id)["status"], "completed")
+
+    def test_persistent_cancel_and_capacity_survive_reconnect(self):
+        def connect():
+            return PersistentManager(JobStore(self.root), self.worker, max_concurrent=1,
+                                     workspace_root=self.source)
+        client = connect()
+        task_id = client.start(task="sleep", input_paths=["src"])["task_id"]
+        client.close()
+        peer = connect()
+        try:
+            state = peer.wait(task_id, 1)
+            self.assertEqual(state["status"], "running")
+            self.assertIsNotNone(state["heartbeat_age_seconds"])
+            with self.assertRaisesRegex(BridgeError, "concurrency limit"):
+                peer.start(task="duplicate", input_paths=["src"])
+        finally:
+            stopped = peer.cancel(task_id)
+            peer.close()
+        self.assertEqual(stopped["status"], "cancelled")
 
     def test_worker_timeout_maps_to_durable_timed_out_state(self):
         state = self.manager.start(task="timeout", input_paths=["src"], workspace=str(self.source))

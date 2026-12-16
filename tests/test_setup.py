@@ -19,7 +19,7 @@ class InteractiveSetupTests(unittest.TestCase):
             env = {**os.environ, "CODEX_HOME": str(target)}
             result = subprocess.run(
                 [sys.executable, str(ROOT / "scripts" / "setup.py"), '--offline'],
-                input=f"1\n3\ny\nn\n{target}\n{temp}\n",
+                input=f"1\ny\nn\n{target}\n{temp}\n",
                 text=True,
                 capture_output=True,
                 cwd=ROOT,
@@ -42,7 +42,7 @@ class InteractiveSetupTests(unittest.TestCase):
             target = Path(temp) / 'codex-home'
             result = subprocess.run(
                 [sys.executable, str(ROOT / 'scripts/setup.py'), '--offline'],
-                input=f'1\n3\nn\nn\n{target}\n{Path(temp) / "missing"}\n',
+                input=f'1\nn\nn\n{target}\n{Path(temp) / "missing"}\n',
                 text=True, capture_output=True, cwd=ROOT,
                 env={**os.environ, 'CODEX_HOME': str(target)},
             )
@@ -57,7 +57,7 @@ class InteractiveSetupTests(unittest.TestCase):
             instructions.write_bytes(original)
             result = subprocess.run(
                 [sys.executable, str(ROOT / 'scripts/setup.py'), '--offline'],
-                input=f'1\n3\nn\nn\n{target}\n{temp}\n', text=True,
+                input=f'1\nn\nn\n{target}\n{temp}\n', text=True,
                 capture_output=True, cwd=ROOT, env={**os.environ, 'CODEX_HOME': str(target)},
             )
             self.assertNotEqual(result.returncode, 0)
@@ -70,12 +70,12 @@ class InteractiveSetupTests(unittest.TestCase):
             target = Path(temp) / 'codex-home'
             result = subprocess.run(
                 [sys.executable, str(ROOT / 'scripts/setup.py'), '--offline'],
-                input=f'2\n2\nn\ny\n{target}\n\n', text=True, capture_output=True, cwd=ROOT,
+                input=f'2\nn\ny\n{target}\n\n', text=True, capture_output=True, cwd=ROOT,
                 env={**os.environ, 'CODEX_HOME': str(target)},
             )
             self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
             self.assertTrue((target / 'adaptive-max-2-subagents.config.toml').is_file())
-            self.assertTrue((target / 'skills/astra-orchestrator/SKILL.md').is_file())
+            self.assertTrue((target / 'skills/adaptive-orchestrator-setup/SKILL.md').is_file())
             self.assertFalse((target / 'agents').exists())
             self.assertFalse((target / 'config.toml').exists())
 

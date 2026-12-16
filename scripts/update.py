@@ -155,7 +155,7 @@ def validate_source(source: Path, tag: str) -> None:
                 "scripts/package_layout.py", "scripts/register_project.py",
                 "scripts/validate_package.py", "scripts/deepseek_worker.py",
                 "scripts/process_guard.py", "distribution.json",
-                "skills/adaptive-agent-orchestrator/SKILL.md", "skills/astra-orchestrator/SKILL.md",
+                "skills/adaptive-agent-orchestrator/SKILL.md", "skills/adaptive-orchestrator-setup/SKILL.md",
                 "profiles/adaptive/profile.toml", "profiles/adaptive-max-2-subagents/profile.toml")
     if any(not (source / name).is_file() for name in required):
         raise ValueError("Incomplete source layout")

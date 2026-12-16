@@ -197,4 +197,6 @@ its linked official CLI and release references over copied command syntax.
 
 ## Shared HTTP dashboard pilot
 
-For shared task IDs between Codex and a second MCP client, install the optional HTTP helper and dashboard described in [Installation details](INSTALLATION.md#shared-http-server-and-dashboard-pilot). Both clients must connect to one running Streamable HTTP server. The current version binds to loopback, pins one workspace, and has no authentication. It is not available to ChatGPT's remote MCP service; do not expose it through a tunnel. ChatGPT connection and actual dashboard rendering still require a separately secured HTTPS deployment and remain unverified here.
+After `deepseek_task_start` returns, keep the task ID. Closing Codex or restarting MCP leaves the supervisor running and can continue using credits. In the next session use the same project and job root, list jobs, then wait on the existing ID and inspect its result. Use `deepseek_task_cancel` for an explicit stop. Never resubmit just because a connection dropped.
+
+For a shared dashboard, install the optional HTTP helper described in [Installation details](INSTALLATION.md#shared-http-server-and-dashboard-pilot). Both transports can read jobs from the same local store. The current version binds to loopback, pins one workspace, and has no authentication. It is not available to ChatGPT's remote MCP service; do not expose it through a tunnel. ChatGPT connection and actual dashboard rendering still require a separately secured HTTPS deployment and remain unverified here.

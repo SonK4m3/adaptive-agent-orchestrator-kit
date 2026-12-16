@@ -5,7 +5,7 @@ description: Prepare the Adaptive Agent Orchestrator for Codex in an existing ta
 
 # Adaptive orchestrator setup
 
-Prepare a target repository so the user can invoke `$adaptive-agent-orchestrator` or `$astra-orchestrator`. These entrypoints share one adaptive L0-L3 policy, not a fixed Astra/Luna tree. Priorities remain correctness and completeness, then deadline, then cost. Small tasks remain root-only without mandatory graph/report files. JEV is optional; all levels remain available without it.
+Prepare a target repository so the user can invoke `$adaptive-agent-orchestrator`. This runtime skill uses adaptive L0-L3 routing. Priorities remain correctness and completeness, then deadline, then cost. Small tasks remain root-only without mandatory graph/report files. JEV is optional; all levels remain available without it.
 
 Use this project's source: https://github.com/SonK4m3/adaptive-agent-orchestrator-kit. The upstream donvito repository is a reference, not the installation source. This skill may be shared alone; it does not bundle the kit's installer or profiles.
 
@@ -21,7 +21,7 @@ Use this project's source: https://github.com/SonK4m3/adaptive-agent-orchestrato
 
 1. Inspect target Git status, `.agents/skills/`, `.codex/agents/`, `.codex/config.toml`, `AGENTS.md`, instruction files and hooks relevant to setup. Inspect applicable user config, active profiles and existing role-name bindings read-only for overrides; never print credentials or arbitrary environment values. Mark inaccessible configuration uninspected.
 2. Use an explicit trusted local checkout/release, or clone the source into a temporary directory outside the target. Record the inspected commit/release and keep that revision fixed through installation. Do not regenerate its manifest to hide mismatched files. Validate the source with `python scripts/validate_package.py` and the release integrity function used by `scripts/manage.py` before using it.
-3. Default to one entrypoint, `adaptive-agent-orchestrator`, and recommend `adaptive-max-2-subagents` for a first pilot; retain an explicit user choice. The other profile is `adaptive` (capacity 4). Neither requires that many agents. There are no `pro`/`plus` profiles. Show all nine bundled `ao_*` role bindings, including the external DSH bridge; preserve existing root model and effort. Ask about unavailable models only when a binding needs a decision; do not invent replacements.
+3. Install the runtime skill `adaptive-agent-orchestrator` and recommend `adaptive-max-2-subagents` for a first pilot; retain an explicit user choice. The other profile is `adaptive` (capacity 4). Neither requires that many agents. There are no `pro`/`plus` profiles. Show all nine bundled `ao_*` role bindings, including the external DSH bridge; preserve existing root model and effort. Ask about unavailable models only when a binding needs a decision; do not invent replacements.
 4. Preview copying the chosen complete skill folder(s), the nine optional namespaced roles (including the external DeepSeek Harness bridge role), its helper script when roles are selected, installer receipt/possible backup paths, and the exact `AGENTS.md` append. Include new/untracked/ignored files in the preview, not just `git diff`. If optional roles cannot be installed, explain the built-in-agent fallback and obtain the scope choice.
 5. Preview the selected profile's concurrency key in project `.codex/config.toml` only if the user wants its cap applied. This is a separate reviewed merge preserving existing keys/comments, not an overwrite. An installed role set alone does not activate a capacity preset. Check current official Codex documentation for runtime-sensitive schema/discovery details.
 
@@ -29,7 +29,7 @@ Use this project's source: https://github.com/SonK4m3/adaptive-agent-orchestrato
 
 From the pinned kit directory (Python 3.11+, standard library):
 
-- Copy each approved entire `skills/<entrypoint>/` folder to `<TARGET>/.agents/skills/<entrypoint>/`, preserving its relative assets/references. Do not install the setup skill recursively or change unrelated skills. For an approved replacement, retain a verified backup outside the component before copying; record its location. These project skill copies are not managed by `manage.py`'s receipt/uninstall.
+- Copy the approved `skills/adaptive-agent-orchestrator/` folder to `<TARGET>/.agents/skills/adaptive-agent-orchestrator/`, preserving its relative assets/references. Do not install the setup skill recursively or change unrelated skills. For an approved replacement, retain a verified backup outside the component before copying; record its location. These project skill copies are not managed by `manage.py`'s receipt/uninstall.
 - Install approved roles using the existing recoverable installer, always with an explicit project target:
 
 ```sh
@@ -45,7 +45,7 @@ Add `--replace` only for a reviewed replacement choice. Do not add `--with-profi
 python scripts/register_project.py --project "<TARGET>" --project-skills --skill adaptive-agent-orchestrator
 ```
 
-Use `--skill astra-orchestrator` or `both` only for the approved installed entrypoints. The helper preserves existing `AGENTS.md` bytes, appends one marked block, and treats identical reruns as no-ops. A changed/malformed block stops registration; show the conflict and request a specific resolution, never erase or duplicate it. The helper's refusal is not permission to rewrite instructions manually.
+Only register the runtime skill. Preserve any legacy alias and report stale routing for manual review. The helper preserves existing `AGENTS.md` bytes, appends one marked block, and treats identical reruns as no-ops. A changed/malformed block stops registration; show the conflict and request a specific resolution, never erase or duplicate it. The helper's refusal is not permission to rewrite instructions manually.
 
 - Leave JEV disabled/unconfigured. Do not read/copy `.env` secrets, install a proxy or auto-enable task-retro-survey. Optional advisory and survey setup are separate user choices, not prerequisites.
 
@@ -63,7 +63,7 @@ Parse resulting role/config TOML with Python `tomllib`; validate each skill's fr
 
 Report source revision, installed/skipped/conflicting components, actual profile cap status, root settings preserved, backups, checks and unresolved gaps. Distinguish role receipt ownership from manually copied skills and append-only routing. Suggest a small commit; do not stage/commit automatically.
 
-Give the next-session prompt: `$adaptive-agent-orchestrator <task and acceptance criteria>` (or the selected alias). A new Codex chat in the trusted target is needed to confirm runtime discovery and actual role/model use; offline checks do not prove dispatch. Do not run that paid smoke task without authorization. No-JEV operation must remain usable, with root deciding topology and verification.
+Give the next-session prompt: `$adaptive-agent-orchestrator <task and acceptance criteria>`. A new Codex chat in the trusted target is needed to confirm runtime discovery and actual role/model use; offline checks do not prove dispatch. Do not run that paid smoke task without authorization. No-JEV operation must remain usable, with root deciding topology and verification.
 
 ## Contribution mode
 

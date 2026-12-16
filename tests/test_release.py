@@ -78,8 +78,11 @@ class ReleaseLifecycleTests(unittest.TestCase):
             self.assertTrue((local_home / 'scripts/process_guard.py').is_file())
             self.assertFalse((local_home / 'config.toml').exists())
             self.assertFalse((local_home / 'skills').exists())
-            for name in ('adaptive-agent-orchestrator', 'astra-orchestrator'):
-                self.assertTrue((target / 'skills' / name / 'references/patterns.md').is_file())
+            for name in ('adaptive-agent-orchestrator', 'adaptive-orchestrator-setup'):
+                self.assertTrue((target / 'skills' / name / 'SKILL.md').is_file())
+            self.assertTrue((target / 'skills/adaptive-agent-orchestrator/references/patterns.md').is_file())
+            self.assertFalse((target / 'skills/astra-orchestrator').exists())
+            self.assertNotIn(b'adaptive-orchestrator-setup', appended)
             self.run_cli(manager, 'uninstall', '--target', str(target))
             self.assertEqual(instructions.read_bytes(), appended)
             self.assertFalse((target / 'adaptive.config.toml').exists())
@@ -88,11 +91,11 @@ class ReleaseLifecycleTests(unittest.TestCase):
             self.run_cli(manager, 'doctor', '--target', str(target))
             self.assertEqual((target / 'config.toml').read_text(), 'model = "keep-root"\n')
             self.assertEqual(unrelated.read_text(), 'keep\n')
-            for name in ('adaptive-agent-orchestrator', 'astra-orchestrator'):
+            for name in ('adaptive-agent-orchestrator', 'adaptive-orchestrator-setup'):
                 skill_target = base / name
                 self.run_cli(manager, 'install', '--target', str(skill_target), '--skill', name, '--parts', 'skills')
                 self.run_cli(manager, 'doctor', '--target', str(skill_target))
-                self.assertTrue((skill_target / 'skills' / name / 'references/patterns.md').is_file())
+                self.assertTrue((skill_target / 'skills' / name / 'SKILL.md').is_file())
                 self.assertEqual(len(list((skill_target / 'skills').iterdir())), 1)
                 self.assertFalse((skill_target / 'agents').exists())
 

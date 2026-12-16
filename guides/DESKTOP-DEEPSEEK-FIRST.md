@@ -1,8 +1,8 @@
 # Desktop DeepSeek-first activation
 
 The Hybrid Orchestrator is the existing `adaptive-agent-orchestrator` skill with
-DeepSeek-first routing and automatic Codex fallback. `astra-orchestrator` remains
-an explicit alias with the same policy. A third skill name is unnecessary.
+DeepSeek-first routing and automatic Codex fallback. Use `adaptive-orchestrator-setup`
+only to install or update the kit; it is not a runtime task entrypoint.
 
 Use a fresh Desktop probe as evidence for the actual discovered paths. Static file checks
 and the installer doctor do not prove session discovery or model behavior.
@@ -18,9 +18,10 @@ repository privacy restrictions and explicit user instructions still apply.
 
 Update the existing user skill location instead of installing a second copy with
 the same name. Desktop versions may expose both `.codex/skills` and `.agents/skills`;
-verify the actual discovered paths in a new session. Synchronize the explicit Astra
-alias to the same source policy. The generic `dsh-orchestration` skill describes
-team structure and is not a DeepSeek execution interface.
+verify the actual discovered paths in a new session. The local `astra-orchestrator`
+alias is no longer distributed. An old installed copy is left untouched, and
+legacy `AGENTS.md` routing that references it should be reviewed manually. The generic
+`dsh-orchestration` skill describes team structure and is not a DeepSeek execution interface.
 
 Copy the validated wrapper and `process_guard.py` unchanged to the active Codex
 home's `scripts/` when the installed helpers differ. Keep config.toml and all model

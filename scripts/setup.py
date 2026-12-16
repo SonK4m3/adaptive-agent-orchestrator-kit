@@ -46,16 +46,11 @@ def main(argv=None) -> int:
         if handoff_result is not None:
             return handoff_result
     print("Adaptive Agent Orchestrator — Codex setup")
-    print("This installs the selected skill(s) and optional agent role definitions.\n")
     profile = choose(
         "Profile: 1) adaptive (capacity 4)  2) adaptive-max-2-subagents (capacity 2)",
         {"1": "adaptive", "2": "adaptive-max-2-subagents"}, "1",
     )
-    skill = choose(
-        "Skills: 1) both entrypoints  2) astra-orchestrator  3) adaptive-agent-orchestrator",
-        {"1": "both", "2": "astra-orchestrator", "3": "adaptive-agent-orchestrator"},
-        "1",
-    )
+    print("Installing adaptive-agent-orchestrator for tasks and adaptive-orchestrator-setup for setup and updates.")
     parts = "all" if confirm("Install the 9 optional subagent role definitions too?", True) else "skills"
     with_profile_config = confirm("Install an optional named runtime preset (activate with codex -p NAME)?", False)
     default_target = os.environ.get("CODEX_HOME") or str(Path.home() / ".codex")
@@ -67,7 +62,7 @@ def main(argv=None) -> int:
         print("Project must be an existing directory, not a filesystem root. Nothing installed.", file=sys.stderr)
         return 1
 
-    command = [sys.executable, str(MANAGER), "install", "--skill", skill, "--parts", parts, "--profile", profile]
+    command = [sys.executable, str(MANAGER), "install", "--parts", parts, "--profile", profile]
     if with_profile_config:
         command.append("--with-profile-config")
     if target:
@@ -97,14 +92,14 @@ def main(argv=None) -> int:
     if result_code == 0:
         if project is not None:
             try:
-                registration = register_project(project, codex_home(target), skill)
+                registration = register_project(project, codex_home(target))
                 print(f"AGENTS.md routing {registration['status']}: {registration['path']}; previous content preserved.")
             except (OSError, UnicodeError, RuntimeError) as exc:
                 print(f"Skills installed, but project registration failed: {exc}", file=sys.stderr)
                 return 1
         else:
             print("Project registration skipped. Use scripts/register_project.py --project PATH to add routing later.")
-        print("\nSetup complete. Restart Codex, then invoke $astra-orchestrator or $adaptive-agent-orchestrator in a coding task.")
+        print("\nSetup complete. Restart Codex, then invoke $adaptive-agent-orchestrator in a coding task.")
     else:
         print("\nSetup did not complete; see the diagnostic above. Existing files were not replaced without confirmation.", file=sys.stderr)
     return result_code

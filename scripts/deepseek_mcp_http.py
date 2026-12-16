@@ -7,23 +7,47 @@ import sys
 from pathlib import Path
 
 from deepseek_jobs import JobStore, default_job_root
-from deepseek_mcp import JobManager, MAX_TIMEOUT_SECONDS, MAX_WAIT_SECONDS
+from deepseek_mcp import PersistentManager, MAX_TIMEOUT_SECONDS, MAX_WAIT_SECONDS
 
 UI_URI = "ui://adaptive-agent-orchestrator/deepseek-dashboard.html"
+DEFAULT_PORT = 8765
+MIN_PORT = 1
+MAX_PORT = 65535
 
 
-def create_server(workspace_root: Path, job_root: Path | None = None, worker_script: Path | None = None):
+def validate_port(port: int) -> int:
+    if not isinstance(port, int) or isinstance(port, bool) or not MIN_PORT <= port <= MAX_PORT:
+        raise ValueError(f"port must be an integer in range {MIN_PORT}..{MAX_PORT}, got {port!r}")
+    return port
+
+
+def _parse_port(value: str) -> int:
+    try:
+        port = int(value)
+    except ValueError as exc:
+        raise argparse.ArgumentTypeError(
+            f"port must be an integer in range {MIN_PORT}..{MAX_PORT}, got {value!r}") from exc
+    try:
+        return validate_port(port)
+    except ValueError as exc:
+        raise argparse.ArgumentTypeError(str(exc)) from exc
+
+
+def create_server(workspace_root: Path, job_root: Path | None = None, worker_script: Path | None = None,
+                  port: int = DEFAULT_PORT):
+    port = validate_port(port)
     try:
         from mcp.server.fastmcp import FastMCP
     except ImportError as exc:
-        raise RuntimeError("HTTP MCP mode requires the optional 'mcp' Python package") from exc
+        raise RuntimeError("HTTP MCP requires mcp>=1.28,<2. Use a dedicated venv and python -m pip install -r requirements-mcp-http.txt") from exc
 
     workspace_root = workspace_root.expanduser().resolve(strict=True)
     if not workspace_root.is_dir():
         raise ValueError("workspace root must be a directory")
-    manager = JobManager(JobStore(job_root or default_job_root()),
-                         worker_script or Path(__file__).with_name("deepseek_worker.py"))
-    app = FastMCP("adaptive-agent-orchestrator-deepseek", host="127.0.0.1", port=8765,
+    manager = PersistentManager(JobStore(job_root or default_job_root()),
+                         worker_script or Path(__file__).with_name("deepseek_worker.py"),
+                         workspace_root=workspace_root)
+    app = FastMCP("adaptive-agent-orchestrator-deepseek", host="127.0.0.1", port=port,
                   streamable_http_path="/mcp", json_response=True,
                   instructions="Local shared DeepSeek job service. Tasks run from an allowlisted workspace snapshot; inspect patches before applying.")
     html = (Path(__file__).resolve().parents[1] / "mcp_apps" / "deepseek_dashboard.html").read_text(encoding="utf-8")
@@ -61,11 +85,9 @@ def create_server(workspace_root: Path, job_root: Path | None = None, worker_scr
 
     @app.tool(description="Continue a persisted DSH session inside its original workspace.",
                meta={"ui": {"resourceUri": UI_URI}})
-    def deepseek_task_followup(task_id: str, task: str, timeout_seconds: int = MAX_TIMEOUT_SECONDS) -> dict:
-        record = manager.store.get(task_id)
-        if Path(record["source_workspace"]).resolve() != workspace_root:
-            raise ValueError("task is outside the configured workspace")
-        return manager.call("deepseek_task_followup", {"task_id": task_id, "task": task,
+    def deepseek_task_followup(task_id: str, task: str, timeout_seconds: int = MAX_TIMEOUT_SECONDS,
+                               partial_reviewed: bool = False) -> dict:
+        return manager.call("deepseek_task_followup", {"task_id": task_id, "task": task, "partial_reviewed": partial_reviewed,
                             "timeout_seconds": min(MAX_TIMEOUT_SECONDS, max(1, timeout_seconds))})
 
     def close() -> None:
@@ -78,9 +100,11 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--workspace-root", type=Path, default=Path.cwd())
     parser.add_argument("--job-root", type=Path, default=default_job_root())
     parser.add_argument("--worker-script", type=Path, default=Path(__file__).with_name("deepseek_worker.py"))
+    parser.add_argument("--port", type=_parse_port, default=DEFAULT_PORT,
+                        help=f"Loopback listen port ({MIN_PORT}..{MAX_PORT}, default {DEFAULT_PORT})")
     args = parser.parse_args(argv)
     try:
-        app, close = create_server(args.workspace_root, args.job_root, args.worker_script)
+        app, close = create_server(args.workspace_root, args.job_root, args.worker_script, port=args.port)
         try:
             app.run(transport="streamable-http")
         finally:

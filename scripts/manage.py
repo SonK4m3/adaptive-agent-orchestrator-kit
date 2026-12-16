@@ -19,7 +19,8 @@ from datetime import datetime, timezone
 ROOT = Path(__file__).resolve().parents[1]
 MANIFEST = ROOT / "release-manifest.json"
 STATE_DIR = ".adaptive-agent-orchestrator"
-SKILLS = ("adaptive-agent-orchestrator", "astra-orchestrator")
+RUNTIME_SKILL = "adaptive-agent-orchestrator"
+SKILLS = (RUNTIME_SKILL, "adaptive-orchestrator-setup")
 PROFILES = ("adaptive", "adaptive-max-2-subagents")
 
 
@@ -121,6 +122,8 @@ def managed_path(rel_text: str) -> Path:
         raise RuntimeError('Invalid managed component path')
     rel = Path(rel_text)
     allowed = {f'skills/{name}' for name in SKILLS} | {f'{name}.config.toml' for name in PROFILES}
+    # Old receipts and backups must remain readable for uninstall/restore.
+    allowed.add("skills/astra-orchestrator")
     allowed.update({'scripts/deepseek_worker.py', 'scripts/deepseek_jobs.py',
                     'scripts/deepseek_mcp.py', 'scripts/deepseek_mcp_http.py', 'scripts/process_guard.py',
                     'mcp_apps/deepseek_dashboard.html', 'requirements-mcp-http.txt'})
@@ -194,6 +197,8 @@ def install(args: argparse.Namespace) -> None:
     if not items or len(list((ROOT / profile_data(getattr(args, "profile", "adaptive"))["roles"]).glob("ao_*.toml"))) != 9:
         raise RuntimeError("Expected two bundled skills and exactly nine ao_*.toml roles")
     state = load_state(target)
+    if (target / "skills/astra-orchestrator").exists():
+        print("Legacy astra-orchestrator detected. Preserving it. Review old routing in AGENTS.md before retiring it.")
     # Preflight all conflicts before making any changes.
     for source, rel in items:
         dest = target / rel

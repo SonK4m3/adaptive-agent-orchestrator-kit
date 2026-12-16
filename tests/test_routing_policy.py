@@ -6,11 +6,11 @@ import tomllib
 import unittest
 
 ROOT = Path(__file__).resolve().parents[1]
-ALIASES = ('adaptive-agent-orchestrator', 'astra-orchestrator')
+RUNTIME = ROOT / 'skills/adaptive-agent-orchestrator'
 
 
-def policy_text(alias=ALIASES[0]):
-    return (ROOT / 'skills' / alias / 'references/deepseek-first.md').read_text(encoding='utf-8')
+def policy_text():
+    return (RUNTIME / 'references/deepseek-first.md').read_text(encoding='utf-8')
 
 
 def routing_contract():
@@ -18,27 +18,20 @@ def routing_contract():
 
 
 class RoutingPolicyTests(unittest.TestCase):
-    def test_both_skill_entrypoints_share_policy(self):
-        self.assertEqual(policy_text(ALIASES[0]), policy_text(ALIASES[1]))
-        adaptive_entry = (ROOT / 'skills' / ALIASES[0] / 'SKILL.md').read_text(encoding='utf-8')
-        astra_entry = (ROOT / 'skills' / ALIASES[1] / 'SKILL.md').read_text(encoding='utf-8')
-        self.assertEqual(
-            adaptive_entry.replace('name: adaptive-agent-orchestrator', 'name: astra-orchestrator', 1),
-            astra_entry,
-        )
-        for alias in ALIASES:
-            entry = (ROOT / 'skills' / alias / 'SKILL.md').read_text(encoding='utf-8')
-            self.assertIn('(references/deepseek-first.md)', entry)
-            self.assertIn('Model routing and delegation', entry)
-            self.assertNotIn('For small or tightly coupled work, complete it at root', entry)
+    def test_runtime_and_setup_have_distinct_entrypoints(self):
+        self.assertEqual({p.parent.name for p in (ROOT / 'skills').glob('*/SKILL.md')},
+                         {'adaptive-agent-orchestrator', 'adaptive-orchestrator-setup'})
+        entry = (RUNTIME / 'SKILL.md').read_text(encoding='utf-8')
+        self.assertIn('(references/deepseek-first.md)', entry)
+        self.assertIn('Model routing and delegation', entry)
+        self.assertNotIn('For small or tightly coupled work, complete it at root', entry)
 
     def test_root_ownership_is_model_neutral(self):
-        for alias in ALIASES:
-            entry = (ROOT / 'skills' / alias / 'SKILL.md').read_text(encoding='utf-8')
-            self.assertIn('Root owns requirements, scope, planning, integration, diff review, and final acceptance regardless of its configured model.', entry)
-            self.assertNotIn('Astra owns scope and acceptance', entry)
-            self.assertNotIn('straightforward fallback uses Astra', entry)
-            self.assertNotIn('complex fallback uses Luna', entry)
+        entry = (RUNTIME / 'SKILL.md').read_text(encoding='utf-8')
+        self.assertIn('Root owns requirements, scope, planning, integration, diff review, and final acceptance regardless of its configured model.', entry)
+        self.assertNotIn('Astra owns scope and acceptance', entry)
+        self.assertNotIn('straightforward fallback uses Astra', entry)
+        self.assertNotIn('complex fallback uses Luna', entry)
 
     def test_routing_checks_constraints_clarity_risk_and_benefit_in_order(self):
         policy = routing_contract()
@@ -101,18 +94,17 @@ class RoutingPolicyTests(unittest.TestCase):
         self.assertIn('A completed wrapper status or worker claim does not establish correctness', policy_text())
 
     def test_review_fanout_is_scoped_read_only_and_bounded(self):
-        for alias in ALIASES:
-            pattern = (ROOT / 'skills' / alias / 'references/patterns.md').read_text(encoding='utf-8')
-            entry = (ROOT / 'skills' / alias / 'SKILL.md').read_text(encoding='utf-8')
-            self.assertEqual(pattern.count('```mermaid'), 11)
-            self.assertIn('## 11. Optional review fan-out', pattern)
-            for lens in ('UX', 'Simplicity', 'Edge cases', 'Security'):
-                self.assertIn(lens, pattern)
-            self.assertIn('cannot edit files', pattern)
-            self.assertIn('two rounds by default', pattern)
-            self.assertIn('fresh reviewer instances', pattern)
-            self.assertIn('never\nclaim four approvals', pattern)
-            self.assertIn('do not make it the default', entry)
+        pattern = (RUNTIME / 'references/patterns.md').read_text(encoding='utf-8')
+        entry = (RUNTIME / 'SKILL.md').read_text(encoding='utf-8')
+        self.assertEqual(pattern.count('```mermaid'), 11)
+        self.assertIn('## 11. Optional review fan-out', pattern)
+        for lens in ('UX', 'Simplicity', 'Edge cases', 'Security'):
+            self.assertIn(lens, pattern)
+        self.assertIn('cannot edit files', pattern)
+        self.assertIn('two rounds by default', pattern)
+        self.assertIn('fresh reviewer instances', pattern)
+        self.assertIn('never\nclaim four approvals', pattern)
+        self.assertIn('do not make it the default', entry)
 
     def test_wrapper_cwd_and_permission_limits_are_documented(self):
         text = policy_text()

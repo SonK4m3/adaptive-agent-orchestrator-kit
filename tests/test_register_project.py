@@ -17,7 +17,7 @@ class RegistrationTests(unittest.TestCase):
         self.project = self.base / 'project with spaces'
         self.project.mkdir()
         self.home = self.base / 'codex home'
-        for name in ('adaptive-agent-orchestrator', 'astra-orchestrator'):
+        for name in ('adaptive-agent-orchestrator', 'adaptive-orchestrator-setup'):
             source = self.home / 'skills' / name / 'SKILL.md'
             source.parent.mkdir(parents=True)
             source.write_text('installed skill')
@@ -33,15 +33,17 @@ class RegistrationTests(unittest.TestCase):
         self.assertEqual(written.count(START.encode()), 1)
         self.assertTrue(written.endswith((END + '\r\n').encode()))
         self.assertIn('codex%20home', written.decode())
-        self.assertNotIn('skills/astra-orchestrator/SKILL.md)', written.decode().split('codex%20home')[0])
+        self.assertNotIn('skills/adaptive-orchestrator-setup/SKILL.md)', written.decode().split('codex%20home')[0])
         self.assertEqual(register_project(self.project, self.home)['status'], 'unchanged')
         self.assertEqual(self.path.read_bytes(), written)
 
     def test_missing_file_created_and_selected_skill_only(self):
-        register_project(self.project, self.home, 'astra-orchestrator')
+        with self.assertRaises(RuntimeError):
+            register_project(self.project, self.home, 'adaptive-orchestrator-setup')
+        register_project(self.project, self.home)
         content = self.path.read_text()
-        self.assertIn('[astra-orchestrator]', content)
-        self.assertNotIn('[adaptive-agent-orchestrator]', content)
+        self.assertNotIn('[adaptive-orchestrator-setup]', content)
+        self.assertIn('[adaptive-agent-orchestrator]', content)
         self.assertIn('root-only', content)
 
     def test_supported_bom_encodings_preserve_original_prefix(self):
@@ -72,7 +74,7 @@ class RegistrationTests(unittest.TestCase):
             self.assertEqual(self.path.read_bytes(), original)
 
     def test_missing_installed_skill_does_not_touch_project(self):
-        (self.home / 'skills/astra-orchestrator/SKILL.md').unlink()
+        (self.home / 'skills/adaptive-agent-orchestrator/SKILL.md').unlink()
         with self.assertRaisesRegex(RuntimeError, 'missing'):
             register_project(self.project, self.home)
         self.assertFalse(self.path.exists())
@@ -108,7 +110,7 @@ class RegistrationTests(unittest.TestCase):
             register_project(self.base / 'missing', self.home)
 
     def test_project_local_links_preserve_bytes_and_ignore_global_skills(self):
-        for name in ('adaptive-agent-orchestrator', 'astra-orchestrator'):
+        for name in ('adaptive-agent-orchestrator', 'adaptive-orchestrator-setup'):
             entry = self.project / '.agents/skills' / name / 'SKILL.md'
             entry.parent.mkdir(parents=True)
             entry.write_text('project installed skill')
@@ -129,7 +131,7 @@ class RegistrationTests(unittest.TestCase):
 
     def test_switching_existing_registration_requires_explicit_resolution(self):
         register_project(self.project, self.home)
-        for name in ('adaptive-agent-orchestrator', 'astra-orchestrator'):
+        for name in ('adaptive-agent-orchestrator', 'adaptive-orchestrator-setup'):
             entry = self.project / '.agents/skills' / name / 'SKILL.md'
             entry.parent.mkdir(parents=True)
             entry.write_text('local')

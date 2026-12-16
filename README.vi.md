@@ -6,7 +6,7 @@ Bộ skill Codex cài được cho công việc phần mềm: chọn topology L0
 
 ## Thành phần
 
-- Hai entrypoint skill tương đương, tự chứa: `adaptive-agent-orchestrator` và `astra-orchestrator` (cài một hoặc cả hai).
+- Hai kit skill với mục đích riêng: `adaptive-agent-orchestrator` chỉ dùng cho task và `adaptive-orchestrator-setup` chỉ dùng cho cài đặt/cập nhật.
 - 10 sơ đồ Mermaid cho routing, root-only, focused, collaborative, full orchestration, debug, deadline, tiết kiệm, đổi scope và Jev-assisted.
 - 9 role có namespace trong `profiles/adaptive/codex/agents/`, gồm `ao_deepseek_worker` để chuyển task giới hạn sang DSH; skill vẫn dùng được nếu không cài role.
 - Policy DeepSeek-first có điều kiện: task nhỏ hoặc delegation không phù hợp có thể ở Root; Codex fallback chọn theo năng lực và model pin thực tế; handoff có kiểm tra writer và nghiệm thu độc lập.
@@ -21,15 +21,17 @@ Diagram chỉ mô tả pattern, không phải workflow engine thực thi đượ
 
 ### Setup project-local bằng AI
 
+Dùng `adaptive-orchestrator-setup` chỉ cho cài đặt/cập nhật kit, không dùng cho task lập trình.
+
 Khi skill đã được publish lên repository:
 
 ```sh
 npx skills add https://github.com/SonK4m3/adaptive-agent-orchestrator-kit --skill adaptive-orchestrator-setup
 ```
 
-Hoặc gửi Codex toàn bộ [skill setup](skills/adaptive-orchestrator-setup/SKILL.md), kèm đường dẫn project đích. Skill bắt đầu bằng preview chỉ đọc và chờ duyệt trước khi ghi: cài skill vào `.agents/skills/`, role tùy chọn vào `.codex/agents/`, thêm routing ở cuối `AGENTS.md` và giữ nội dung cũ. Cap profile chỉ được merge vào `.codex/config.toml` khi đã duyệt; không sửa global config, root model/effort, approvals hay credentials. Khuyến nghị pilot `adaptive-max-2-subagents`, không ép số agent. JEV mặc định không bật và không phải điều kiện để dùng L0–L3. Lệnh cài remote chưa được chạy kiểm chứng trong thay đổi này.
+Hoặc gửi Codex toàn bộ [skill setup](skills/adaptive-orchestrator-setup/SKILL.md), kèm đường dẫn project đích. Skill bắt đầu bằng preview chỉ đọc và chờ duyệt trước khi ghi: cài skill runtime `adaptive-agent-orchestrator` vào `.agents/skills/`, role tùy chọn vào `.codex/agents/`, thêm routing runtime ở cuối `AGENTS.md` và giữ nội dung cũ; không cài đệ quy skill setup. Cap profile chỉ được merge vào `.codex/config.toml` khi đã duyệt; không sửa global config, root model/effort, approvals hay credentials. Khuyến nghị pilot `adaptive-max-2-subagents`, không ép số agent. JEV mặc định không bật và không phải điều kiện để dùng L0–L3. Lệnh cài remote chưa được chạy kiểm chứng trong thay đổi này.
 
-Sau setup, mở chat Codex mới tại project và dùng `$adaptive-agent-orchestrator` hoặc `$astra-orchestrator`. Kiểm tra file không thay thế bằng chứng runtime discovery/dispatch.
+Sau setup, mở chat Codex mới tại project và dùng `$adaptive-agent-orchestrator` cho task. Chỉ dùng `$adaptive-orchestrator-setup` khi cài đặt/cập nhật kit. Kiểm tra file không thay thế bằng chứng runtime discovery/dispatch.
 
 Nếu teammate chưa cài DeepSeek Harness, xem [hướng dẫn onboarding DSH + Codex](guides/DEEPSEEK-CODEX-ONBOARDING.md): cài Desktop/CLI, cấu hình API key, test `dsh`, rồi cài role/helper vào project.
 
@@ -51,21 +53,21 @@ Cần Python 3.11 trở lên, không cần package bên thứ ba. Giải nén ZI
 .\setup.ps1
 ```
 
-Setup hỏi profile, skill entrypoint, 9 role tùy chọn, có cài preset runtime vào file riêng hay không (mặc định không), Codex home đích và thư mục project cần đăng ký skill. Sau khi cài thành công, setup tự thêm block chỉ dẫn vào cuối `AGENTS.md` của project đã chọn; giữ nguyên nội dung cũ, không thêm trùng khi chạy lại. Enter tại bước chọn project để bỏ qua. Mặc định Codex home dùng `$CODEX_HOME` hoặc `~/.codex`. Muốn cài không tương tác thì dùng installer trực tiếp:
+Setup hỏi profile, 9 role tùy chọn, có cài preset runtime vào file riêng hay không (mặc định không), Codex home đích và thư mục project cần đăng ký skill. Setup cài cả hai kit skill theo mặc định; dùng `manage.py install --skill adaptive-agent-orchestrator` nếu chỉ muốn skill runtime. Sau khi cài thành công, setup tự thêm block chỉ dẫn runtime vào cuối `AGENTS.md` của project đã chọn; giữ nguyên nội dung cũ, không thêm trùng khi chạy lại. Enter tại bước chọn project để bỏ qua. Mặc định Codex home dùng `$CODEX_HOME` hoặc `~/.codex`. Muốn cài không tương tác thì dùng installer trực tiếp:
 
 ```sh
 python3 scripts/manage.py install
 python3 scripts/manage.py doctor
-python3 scripts/register_project.py --project /path/to/project --skill both
+python3 scripts/register_project.py --project /path/to/project
 ```
 
-Mặc định cài vào `$CODEX_HOME` hoặc `~/.codex`. Dùng `--target PATH` để chọn Codex home khác. Chỉ cài một skill bằng `--skill astra-orchestrator` hoặc `--skill adaptive-agent-orchestrator`. Chỉ cài skill không cài role bằng `--parts skills`; chỉ cài role bằng `--parts roles`.
+Mặc định cài vào `$CODEX_HOME` hoặc `~/.codex`. Dùng `--target PATH` để chọn Codex home khác. `manage.py install` mặc định cài cả hai kit skill (`adaptive-agent-orchestrator` và `adaptive-orchestrator-setup`); dùng `--skill adaptive-agent-orchestrator` nếu chỉ muốn skill runtime. `register_project.py` chỉ thêm routing cho skill runtime `adaptive-agent-orchestrator`, không route skill setup. Chỉ cài skill không cài role bằng `--parts skills`; chỉ cài role bằng `--parts roles`.
 
 Nếu chọn roles, installer cũng cài wrapper đồng bộ, MCP bridge bất đồng bộ, job store và process guard. Role `ao_deepseek_worker` ưu tiên các tool MCP khi server được cấu hình; nếu chưa có thì vẫn gọi `dsh --profile headless` đồng bộ. MCP trả task ID, trạng thái bền vững và patch trong workspace riêng; không tự áp patch vào repo gốc. Workspace riêng không phải OS sandbox, quyền DSH thực tế chưa được xác minh. Prompt và file đầu vào đã chọn sẽ được gửi tới dịch vụ DeepSeek; không giao secrets. Xem [hướng dẫn cài MCP tùy chọn](guides/INSTALLATION.md#optional-asynchronous-deepseek-mcp-bridge).
 
 Hướng dẫn DSH được lưu tại [DeepSeek Harness + Codex onboarding](guides/DEEPSEEK-CODEX-ONBOARDING.md), gồm cài `dsh` trong PATH, cấu hình credential riêng, smoke test one-shot có thể tính quota, cài kit vào project, kiểm tra lần giao việc đầu tiên và xử lý lỗi thường gặp.
 
-Installer không sửa `config.toml`. Nếu đích đã có nội dung khác, installer dừng an toàn; chỉ thay khi truyền `--replace`, và bản cũ được giữ backup trong `.adaptive-agent-orchestrator-backups/`. Mở phiên Codex mới sau khi cài để runtime nhận skill/role.
+Installer không sửa `config.toml`. Nếu đích đã có nội dung khác, installer dừng an toàn; chỉ thay khi truyền `--replace`, và bản cũ được giữ backup trong `.adaptive-agent-orchestrator-backups/`. Mở phiên Codex mới sau khi cài để runtime nhận skill/role. Alias `astra-orchestrator` đã cài trước đó được giữ nguyên, không tự xoá và không còn dùng cho task mới; cần tự rà soát block routing cũ trong `AGENTS.md` của project.
 
 Muốn bật preset capacity 2 trong phiên CLI mới:
 
@@ -76,7 +78,7 @@ codex -p adaptive-max-2-subagents
 
 Preset cài vào `<CODEX_HOME>/adaptive-max-2-subagents.config.toml`, giữ nguyên root model và approvals. Profile chỉ giới hạn tài nguyên; task quyết định chọn L0/L1/L2/L3. Runtime/account vẫn cần xác nhận hỗ trợ cấu hình và model.
 
-Repo tổ chức theo `profiles/`, `guides/`, `scripts/`, `tests/` như upstream; `skills/` giữ hai entrypoint tự chứa dùng chung giữa các profile, `eval/` chứa scenarios/rubrics/fixtures/oracles và `docs/validation/` lưu báo cáo đã review. Xem [đối chiếu upstream](guides/UPSTREAM-COMPARISON.md), [profile](guides/PROFILES.md) và [migration](guides/MIGRATION.md).
+Repo tổ chức theo `profiles/`, `guides/`, `scripts/`, `tests/` như upstream; `skills/` giữ hai kit skill dùng chung giữa các profile (`adaptive-agent-orchestrator` cho task và `adaptive-orchestrator-setup` cho cài đặt/cập nhật), `eval/` chứa scenarios/rubrics/fixtures/oracles và `docs/validation/` lưu báo cáo đã review. Xem [đối chiếu upstream](guides/UPSTREAM-COMPARISON.md), [profile](guides/PROFILES.md) và [migration](guides/MIGRATION.md).
 
 ```sh
 python3 scripts/manage.py uninstall  # backup rồi chỉ gỡ thành phần có receipt
@@ -92,7 +94,7 @@ Skill độc lập `task-retro-survey` nằm trong `.agents/skills/task-retro-su
 
 Đánh giá topology/contract theo [scenario và rubric](eval/scenarios/orchestration.md). Chạy `python scripts/run_orchestration.py --model MODEL --effort EFFORT` để thu trace bốn scenario, tối đa 600 giây mỗi run. Runner thực thi shell không sandbox/không hỏi approval trong scratch workspace; chỉ chạy khi đã cho phép phạm vi này. Log nằm trong `dist/` được ignore. Check hành vi/scope được tự động hóa; dispatch, contract, adaptation và tính chính xác của báo cáo cần đọc trace. Một run mỗi scenario chưa đủ kết luận độ ổn định.
 
-Gọi `$astra-orchestrator` hoặc `$adaptive-agent-orchestrator` trong task lập trình. Cung cấp spec và deadline/ngân sách thực tế nếu có. Skill đánh giá complexity riêng với independence, chọn topology, lưu bằng chứng nghiệm thu và chỉ mở rộng khi phát hiện mới có lý do.
+Gọi `$adaptive-agent-orchestrator` trong task lập trình; chỉ gọi `$adaptive-orchestrator-setup` khi cài đặt/cập nhật kit. Cung cấp spec và deadline/ngân sách thực tế nếu có. Skill đánh giá complexity riêng với independence, chọn topology, lưu bằng chứng nghiệm thu và chỉ mở rộng khi phát hiện mới có lý do.
 
 ```sh
 python3 scripts/validate_package.py

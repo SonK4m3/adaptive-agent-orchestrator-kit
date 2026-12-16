@@ -21,7 +21,7 @@ class PackageInstallerTests(unittest.TestCase):
         self.target = base / "codex-home"
         self.package.mkdir()
         (self.package / "skills" / "adaptive-agent-orchestrator").mkdir(parents=True)
-        (self.package / "skills" / "astra-orchestrator").mkdir()
+        (self.package / "skills" / "adaptive-orchestrator-setup").mkdir()
         role_root = self.package / "profiles" / "adaptive" / "codex" / "agents"
         role_root.mkdir(parents=True)
         (self.package / "scripts").mkdir()
@@ -65,6 +65,19 @@ class PackageInstallerTests(unittest.TestCase):
         defaults = dict(target=str(self.target), skill="both", parts="all", replace=False, force=False)
         defaults.update(kwargs)
         return type("Args", (), defaults)()
+
+    def test_upgrade_preserves_legacy_receipt_and_alias(self):
+        manage.install(self._args(parts="skills", skill=manage.SKILLS[0]))
+        legacy = self.target / "skills/astra-orchestrator"
+        legacy.mkdir()
+        (legacy / "SKILL.md").write_text("old version")
+        state = manage.load_state(self.target)
+        state["components"]["skills/astra-orchestrator"] = manage.tree_hash(legacy)
+        manage.write_json(self.target / manage.STATE_DIR / "install.json", state)
+        manage.install(self._args(parts="skills"))
+        manage.doctor(self._args())
+        self.assertEqual((legacy / "SKILL.md").read_text(), "old version")
+        self.assertTrue((self.target / "skills/adaptive-orchestrator-setup/SKILL.md").exists())
 
     def test_install_doctor_and_uninstall_preserve_unrelated_data(self):
         self.target.mkdir()
@@ -110,7 +123,7 @@ class PackageInstallerTests(unittest.TestCase):
         self.assertEqual(backups[0].read_text(), "local edit\n")
 
     def test_tampered_package_is_rejected(self):
-        (self.package / "skills" / "astra-orchestrator" / "SKILL.md").write_text("tampered\n")
+        (self.package / "skills" / "adaptive-orchestrator-setup" / "SKILL.md").write_text("tampered\n")
         with self.assertRaisesRegex(RuntimeError, "integrity check failed"):
             manage.install(self._args())
 

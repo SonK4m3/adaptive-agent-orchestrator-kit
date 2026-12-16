@@ -306,7 +306,11 @@ def prepare(evidence, scenario, probe):
         "Do not inspect authentication files or credential environment variables. Use python -B for verification. "
         "Edit only the exact paths listed in the harness prompt. "
         "If supported, save milestone graph snapshots to graph-record.json; missing records are coverage gaps.\n", encoding="utf-8")
-    subprocess.run(["git", "init", "-q", str(workspace)], check=True, timeout=15,
+    # Explicit environment preserves empty GIT_CONFIG_VALUE_n on Windows and
+    # keeps the fixture independent of any enclosing repository.
+    env = {k: v for k, v in os.environ.items()
+           if k.upper() not in {"GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE", "GIT_COMMON_DIR"}}
+    subprocess.run(["git", "init", "-q", str(workspace)], check=True, timeout=15, env=env,
                    stdout=subprocess.DEVNULL, stderr=subprocess.PIPE)
     return workspace, allowed
 

@@ -89,9 +89,14 @@ Root checks the actual diff, including untracked files, confirms changed paths s
 ```
 # Shared HTTP task service
 
-For a task that must be visible to Codex and another MCP client, both clients must
-connect to the same running `deepseek_mcp_http.py` Streamable HTTP service. The
-stdio bridge creates a separate process manager and does not share live ownership.
+For work that must survive client disconnects, prefer the asynchronous MCP tools.
+Return the task ID to the user as soon as admission succeeds. A local supervisor
+owns the attempt through MCP restarts. Reconnect via stdio or the shared
+`deepseek_mcp_http.py` service with the same workspace and job root. On a lost
+reply, list and inspect existing jobs before submitting anything. Wait on the
+original ID. Never replay work based on a stale heartbeat. Confirm cancellation
+before transferring ownership. Recheck the current checkout before applying a
+patch. A synchronous wrapper cannot promise this lifecycle.
 The HTTP service is a local pilot bound to loopback with one configured workspace;
 it has no authentication or public deployment support. Do not tunnel or expose it.
 Use ordinary text tool results when the host does not render the optional dashboard.

@@ -1,6 +1,7 @@
 """Local asynchronous MCP bridge for bounded DeepSeek Harness jobs."""
 from __future__ import annotations
 
+from contextlib import ExitStack
 import difflib
 import json
 import os
@@ -243,6 +244,7 @@ TOOL_DEFINITIONS = [
     {"name": "deepseek_task_followup", "description": "Continue a stopped task's persisted DSH session with a new, focused prompt.",
      "inputSchema": {"type": "object", "properties": {
          "task_id": {"type": "string"}, "task": {"type": "string", "minLength": 1},
+         "partial_reviewed": {"type": "boolean"},
          "checkpoint_id": {"type": "string"}, "permission_mode": {"type": "string", "enum": ["read-only", "workspace-write"]},
          "timeout_seconds": {"type": "integer", "minimum": 1, "maximum": MAX_TIMEOUT_SECONDS}},
          "required": ["task_id", "task"], "additionalProperties": False}},
@@ -251,6 +253,23 @@ TOOL_DEFINITIONS = [
     {"name": "deepseek_task_cancel", "description": "Cancel an active bridge-owned task process tree.",
      "inputSchema": {"type": "object", "properties": {"task_id": {"type": "string"}}, "required": ["task_id"]}},
 ]
+
+
+def claim_attempt(root: Path, task_id: str):
+    """Hold an OS lock for one attempt. Process exit releases it automatically."""
+    handle = (root / (task_id + ".lock")).open("a+b")
+    try:
+        if os.name == "nt":
+            import msvcrt
+            handle.seek(0)
+            msvcrt.locking(handle.fileno(), msvcrt.LK_NBLCK, 1)
+        else:
+            import fcntl
+            fcntl.flock(handle, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except OSError as exc:
+        handle.close()
+        raise BridgeError("attempt is locked by another owner or lock unavailable") from exc
+    return handle
 
 
 class ActiveJob:
@@ -263,13 +282,21 @@ class ActiveJob:
 
 
 class JobManager:
-    def __init__(self, store: JobStore, worker_script: Path, max_concurrent: int = MAX_CONCURRENT):
+    def __init__(self, store: JobStore, worker_script: Path, max_concurrent: int = MAX_CONCURRENT, *,
+                 workspace_root: Path | None = None):
+        self.workspace_root = (workspace_root or Path.cwd()).resolve(strict=True)
         self.store = store
         self.worker_script = worker_script.resolve(strict=True)
         self.max_concurrent = max(1, min(MAX_CONCURRENT, max_concurrent))
         self.active: dict[str, ActiveJob] = {}
         self.lock = threading.RLock()
         self._recover_interrupted()
+
+    def _record(self, task_id: str) -> dict:
+        record = self.store.get(task_id)
+        if Path(record["source_workspace"]) != self.workspace_root:
+            raise JobStoreError("job not found")
+        return record
 
     def _job_dir(self, task_id: str) -> Path:
         return self.store.root / task_id
@@ -278,9 +305,12 @@ class JobManager:
         return self._job_dir(task_id) / f"progress-{attempt}.jsonl"
 
     def _sync_progress(self, task_id: str) -> dict:
-        record = self.store.get(task_id)
-        rows = read_progress_file(self._progress_path(task_id, record["attempt"])) if record["attempt"] else []
-        return self.store.ingest_progress(task_id, rows) if rows else record
+        with self.lock:
+            record = self._record(task_id)
+            if task_id not in self.active or record["status"] != "running":
+                return record
+            rows = read_progress_file(self._progress_path(task_id, record["attempt"]))
+            return self.store.ingest_progress(task_id, rows) if rows else record
 
     @staticmethod
     def _public(record: dict, *, process_active: bool | None = None) -> dict:
@@ -288,6 +318,8 @@ class JobManager:
             "task_id", "status", "created_at", "updated_at",
             "requested_permission_mode", "attempt", "session_id", "last_progress",
             "checkpoint_id", "failure_layer", "final_reason", "exit_code", "result_path", "patch_path")}
+        if "heartbeat_age_seconds" in record:
+            result["heartbeat_age_seconds"] = record["heartbeat_age_seconds"]
         result["input_count"] = len(record.get("input_paths", []))
         if process_active is not None:
             result["previous_process_may_be_active"] = process_active
@@ -295,9 +327,19 @@ class JobManager:
 
     def _recover_interrupted(self) -> None:
         for record in self.store.list(limit=1000):
-            if record["status"] == "running":
-                self._sync_progress(record["task_id"])
-                self.store.update(record["task_id"], status="unknown", failure_layer="mcp")
+            if record["status"] != "running" or Path(record["source_workspace"]) != self.workspace_root:
+                continue
+            self._recover_one(record["task_id"])
+
+    def _recover_one(self, task_id):
+        try:
+            lease = claim_attempt(self.store.root, task_id)
+        except BridgeError:
+            return
+        with lease:
+            current = self._record(task_id)
+            if current["status"] == "running" and not _pid_active(current["process_id"]):
+                self.store.update(task_id, status="unknown", failure_layer="mcp")
 
     def _active_count(self) -> int:
         return sum(not job.done.is_set() for job in self.active.values())
@@ -305,23 +347,26 @@ class JobManager:
     def start(self, *, task: str, input_paths: list[str], workspace: str | None = None,
               permission_mode: str = "read-only", timeout_seconds: int = 600,
               checkpoint_id: str | None = None, task_id: str | None = None,
-              session_id: str | None = None) -> dict:
+              session_id: str | None = None, partial_reviewed: bool = False) -> dict:
         if not isinstance(task, str) or not task.strip() or len(task.encode("utf-8")) > MAX_TASK_BYTES:
             raise BridgeError("task must be non-empty UTF-8 text within the 512 KiB limit")
         if not isinstance(timeout_seconds, int) or not 1 <= timeout_seconds <= MAX_TIMEOUT_SECONDS:
             raise BridgeError("timeout_seconds must be between 1 and 600")
         if permission_mode not in {"read-only", "workspace-write"}:
             raise BridgeError("unsupported permission mode")
-        source = Path(workspace or os.getcwd()).expanduser().resolve(strict=True)
+        source = Path(workspace or self.workspace_root).expanduser().resolve(strict=True)
+        if source != self.workspace_root:
+            raise BridgeError("workspace must match the configured project")
         if not source.is_dir():
             raise BridgeError("workspace must be an existing directory")
-        with self.lock:
+        with self.lock, ExitStack() as leases:
             if self._active_count() >= self.max_concurrent:
                 raise BridgeError("bridge concurrency limit reached")
-            if task_id:
-                record = self.store.get(task_id)
-                pid = record.get("process_id")
-                if record["status"] == "unknown" and _pid_active(pid):
+            if task_id is not None:
+                self._record(task_id)
+                lease = leases.enter_context(claim_attempt(self.store.root, task_id))
+                record = self._record(task_id)
+                if record["status"] not in {"completed", "failed", "timed_out"} or _pid_active(record["process_id"]):
                     raise BridgeError("previous process may still be active; inspect and stop it before resuming")
                 if not record["session_id"]:
                     raise BridgeError("task has no persisted DSH session ID; start a new task instead")
@@ -329,11 +374,18 @@ class JobManager:
                     raise BridgeError("follow-up must use the same source workspace")
                 if permission_mode != record["requested_permission_mode"]:
                     raise BridgeError("follow-up permission mode must match the original request")
+                if session_id is not None and session_id != record["session_id"]:
+                    raise BridgeError("follow-up session mismatch")
+                if not record["result_path"] or self.result(task_id)["cleanup_errors"] != []:
+                    raise BridgeError("clean shutdown evidence required before follow-up")
+                if record["status"] != "completed" and partial_reviewed is not True:
+                    raise BridgeError("inspect partial changes and set partial_reviewed before follow-up")
                 record = self.store.begin_attempt(task_id, session_id=record["session_id"],
                                                   checkpoint_id=checkpoint_id)
             else:
                 record = self.store.create(source, input_paths, permission_mode)
                 task_id = record["task_id"]
+                lease = leases.enter_context(claim_attempt(self.store.root, task_id))
                 job_dir = self._job_dir(task_id)
                 job_dir.mkdir(mode=0o700)
                 workspace_dir = job_dir / "workspace"
@@ -369,8 +421,9 @@ class JobManager:
                 self.active[task_id] = active
                 self.store.update(task_id, process_id=proc.pid)
                 active.thread = threading.Thread(target=self._monitor,
-                    args=(task_id, attempt, timeout_seconds, active), daemon=True)
+                    args=(task_id, attempt, timeout_seconds, active, lease), daemon=True)
                 active.thread.start()
+                leases.pop_all()
             except (OSError, RuntimeError, BridgeError) as exc:
                 if active is not None:
                     try:
@@ -379,9 +432,9 @@ class JobManager:
                         pass
                 self.store.update(task_id, status="failed", process_id=None, failure_layer="mcp")
                 raise BridgeError("could not start the bounded worker process") from exc
-            return self._public(self.store.get(task_id))
+            return self._public(self._record(task_id))
 
-    def _monitor(self, task_id: str, attempt: int, timeout_seconds: int, active: ActiveJob) -> None:
+    def _monitor(self, task_id: str, attempt: int, timeout_seconds: int, active: ActiveJob, lease) -> None:
         stdout = b""
         report = {}
         wrapper_timed_out = False
@@ -413,6 +466,8 @@ class JobManager:
                 active.guard.close()
             except OSError:
                 report.setdefault("cleanup_errors", []).append("bridge_guard_close_failed")
+            if report.get("cleanup_errors") != [] and report.get("status") == "completed":
+                report.update(status="failed", failure_layer="wrapper_cleanup")
             events = read_progress_file(self._progress_path(task_id, attempt))
             record = self.store.ingest_progress(task_id, events)
             session_id = report.get("session_id") or record.get("session_id")
@@ -436,10 +491,14 @@ class JobManager:
                        "failure_layer": layer, "final_reason": report.get("final_reason"),
                        "exit_code": report.get("exit_code"), "result_path": str(result_path),
                        "patch_path": str(patch_path)}
-            self.store.update(task_id, **changes)
+            with self.lock:
+                self.store.update(task_id, **changes)
+                lease.close()
+                self.active.pop(task_id, None)
+                active.done.set()
         except Exception:
             try:
-                record = self.store.get(task_id)
+                record = self._record(task_id)
                 if record["status"] == "running":
                     self.store.update(task_id, status="unknown", failure_layer="mcp", process_id=None)
             except Exception:
@@ -450,9 +509,11 @@ class JobManager:
                     active.proc.stdin.close()
             except (AttributeError, OSError):
                 pass
-            active.done.set()
             with self.lock:
-                self.active.pop(task_id, None)
+                if self.active.get(task_id) is active:
+                    self.active.pop(task_id)
+                lease.close()
+                active.done.set()
 
     def status(self, task_id: str) -> dict:
         record = self._sync_progress(task_id)
@@ -460,8 +521,15 @@ class JobManager:
         return self._public(record, process_active=(None if active else _pid_active(record.get("process_id"))))
 
     def list(self, limit: int = 50) -> list[dict]:
-        return [self._public(self._sync_progress(record["task_id"]))
-                for record in self.store.list(limit=limit)]
+        if type(limit) is not int or not 1 <= limit <= 1000:
+            raise BridgeError("invalid list limit")
+        jobs = []
+        for record in self.store.list(limit=1000):
+            if Path(record["source_workspace"]) == self.workspace_root:
+                jobs.append(self._public(self._sync_progress(record["task_id"])))
+                if len(jobs) == limit:
+                    break
+        return jobs
 
     def wait(self, task_id: str, wait_seconds: int = 0) -> dict:
         if not isinstance(wait_seconds, int) or not 0 <= wait_seconds <= MAX_WAIT_SECONDS:
@@ -472,7 +540,7 @@ class JobManager:
         return self.status(task_id)
 
     def result(self, task_id: str) -> dict:
-        record = self.store.get(task_id)
+        record = self._record(task_id)
         if record["status"] in {"queued", "running"}:
             raise BridgeError("task is still running; call status or wait first")
         if not record["result_path"]:
@@ -497,12 +565,12 @@ class JobManager:
                 "changed_paths_count": len(changed_paths),
                 "changed_paths_truncated": len(changed_paths) > MAX_RETURN_PATHS,
                 "result_path": record["result_path"], "patch_path": record["patch_path"],
-                "outputs_zip": data.get("outputs_zip"), "cleanup_errors": data.get("cleanup_errors", [])}
+                "outputs_zip": data.get("outputs_zip"), "cleanup_errors": data.get("cleanup_errors", ["cleanup_unverified"])}
 
     def cancel(self, task_id: str) -> dict:
         active = self.active.get(task_id)
         if active is None:
-            record = self.store.get(task_id)
+            record = self._record(task_id)
             alive = _pid_active(record.get("process_id"))
             if alive:
                 return {"task_id": task_id, "status": "unknown", "cancelled": False,
@@ -527,17 +595,14 @@ class JobManager:
             except OSError:
                 pass
             active.done.wait(5)
-            try:
-                record = self.store.get(task_id)
-                if record["status"] == "running":
-                    self.store.update(task_id, status="unknown", failure_layer="mcp")
-            except JobStoreError:
-                pass
+            # Only the monitor holding the lease may finalize this attempt.
 
     def call(self, name: str, args: dict) -> dict:
         if not isinstance(args, dict):
             raise BridgeError("tool arguments must be an object")
         if name == "deepseek_task_start":
+            if {"session_id", "task_id", "partial_reviewed"} & args.keys():
+                raise BridgeError("use followup for persisted sessions")
             return self.start(**args)
         if name == "deepseek_task_status":
             return self.status(args["task_id"])
@@ -548,17 +613,154 @@ class JobManager:
         if name == "deepseek_task_followup":
             args = dict(args)
             task_id = args.pop("task_id")
-            record = self.store.get(task_id)
+            record = self._record(task_id)
             return self.start(task_id=task_id, task=args.pop("task"), input_paths=record["input_paths"],
                               workspace=record["source_workspace"],
                               permission_mode=args.pop("permission_mode", record["requested_permission_mode"]),
                               timeout_seconds=args.pop("timeout_seconds", MAX_TIMEOUT_SECONDS),
+                              partial_reviewed=args.pop("partial_reviewed", False),
                               checkpoint_id=args.pop("checkpoint_id", None), session_id=record["session_id"])
         if name == "deepseek_task_result":
             return self.result(args["task_id"])
         if name == "deepseek_task_cancel":
             return self.cancel(args["task_id"])
         raise BridgeError("unknown tool")
+
+
+class PersistentManager(JobManager):
+    """MCP transports are clients. A separate supervisor owns each accepted job."""
+
+    def start(self, *, task: str, input_paths: list[str], workspace=None,
+              permission_mode="read-only", timeout_seconds=600, checkpoint_id=None,
+              task_id=None, session_id=None, partial_reviewed=False):
+        if not isinstance(task, str) or not task.strip() or len(task.encode("utf-8")) > MAX_TASK_BYTES:
+            raise BridgeError("invalid task size")
+        if permission_mode not in ("read-only", "workspace-write"):
+            raise BridgeError("unsupported permission mode")
+        request = dict(task=task, input_paths=input_paths, workspace=workspace,
+                       permission_mode=permission_mode, timeout_seconds=timeout_seconds,
+                       checkpoint_id=checkpoint_id, task_id=task_id, session_id=session_id,
+                       partial_reviewed=partial_reviewed)
+        payload = json.dumps(request, ensure_ascii=False).encode("utf-8")
+        if len(payload) > MAX_RPC_LINE_BYTES:
+            raise BridgeError("request exceeds bridge limit")
+        cmd = [sys.executable, str(Path(__file__).resolve()), "--supervise",
+               "--job-root", str(self.store.root), "--worker-script", str(self.worker_script),
+               "--max-concurrent", str(self.max_concurrent)]
+        flags = {}
+        if os.name == "nt":
+            flags["creationflags"] = subprocess.DETACHED_PROCESS | subprocess.CREATE_NEW_PROCESS_GROUP
+        else:
+            flags["start_new_session"] = True
+        proc = subprocess.Popen(cmd, cwd=self.workspace_root, stdin=subprocess.PIPE,
+                                stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
+                                env=child_environment(os.environ, permission_mode), **flags)
+        # Do not wait for process exit. The only reply is an admission receipt.
+        ready = threading.Event()
+        reply = []
+
+        def exchange():
+            try:
+                with proc.stdout:
+                    with proc.stdin:
+                        proc.stdin.write(payload)
+                    reply.append(json.loads(proc.stdout.readline(MAX_RPC_LINE_BYTES)))
+            except (OSError, ValueError):
+                pass
+            finally:
+                ready.set()
+                proc.wait()
+
+        threading.Thread(target=exchange, daemon=True).start()
+        if not ready.wait(30) or not reply:
+            raise BridgeError("admission uncertain; list jobs before retrying")
+        if "error" in reply[0]:
+            raise BridgeError(reply[0]["error"])
+        return reply[0]
+
+    def _sync_progress(self, task_id):
+        record = self._record(task_id)
+        if record["status"] == "running":
+            marker = self._job_dir(task_id) / f"heartbeat-{record['attempt']}"
+            try:
+                age = max(0, time.time() - marker.stat().st_mtime)
+            except FileNotFoundError:
+                age = None
+            if age is None or age > 5:
+                self._recover_one(task_id)
+                record = self._record(task_id)
+            record["heartbeat_age_seconds"] = None if age is None else round(age, 2)
+        return record
+
+    def wait(self, task_id: str, wait_seconds: int = 0) -> dict:
+        if type(wait_seconds) is not int or not 0 <= wait_seconds <= MAX_WAIT_SECONDS:
+            raise BridgeError("wait_seconds must be between 0 and 30")
+        deadline = time.monotonic() + wait_seconds
+        while True:
+            state = self.status(task_id)
+            remaining = deadline - time.monotonic()
+            if state["status"] not in {"queued", "running"} or remaining <= 0:
+                return state
+            time.sleep(min(0.2, remaining))
+
+    def cancel(self, task_id: str) -> dict:
+        record = self._record(task_id)
+        if record["status"] != "running":
+            return self.status(task_id)
+        # Attempt-specific requests cannot cancel a later follow-up.
+        (self._job_dir(task_id) / f"cancel-{record['attempt']}").touch()
+        return self.wait(task_id, 5)
+
+
+def supervise(args) -> int:
+    """Run exactly one bounded attempt, independent of the transport lifetime."""
+    manager = JobManager(JobStore(args.job_root), args.worker_script, args.max_concurrent)
+    try:
+        request = json.loads(sys.stdin.buffer.read(MAX_RPC_LINE_BYTES + 1))
+        for index in range(manager.max_concurrent):
+            try:
+                slot = claim_attempt(manager.store.root, f"slot-{index}")
+                break
+            except BridgeError:
+                continue
+        else:
+            raise BridgeError("bridge concurrency limit reached")
+        with slot:
+            receipt = manager.start(**request)
+            task_id = receipt["task_id"]
+            folder = manager._job_dir(task_id)
+            heartbeat = folder / f"heartbeat-{receipt['attempt']}"
+            cancel = folder / f"cancel-{receipt['attempt']}"
+            try:
+                print(json.dumps(receipt), flush=True)
+            except OSError:
+                # The client may have vanished immediately after admission.
+                pass
+            last_size = 0
+            progress = manager._progress_path(task_id, receipt["attempt"])
+            while True:
+                with manager.lock:
+                    active = manager.active.get(task_id)
+                if not active:
+                    break
+                try:
+                    heartbeat.touch()
+                    if cancel.exists():
+                        manager.cancel(task_id)
+                    elif progress.exists() and progress.stat().st_size != last_size:
+                        last_size = progress.stat().st_size
+                        manager.status(task_id)
+                except (OSError, JobStoreError):
+                    # The monitor still owns timeout, cleanup and finalization.
+                    pass
+                active.done.wait(1)
+            return 0
+    except (ValueError, OSError, TypeError) as exc:
+        message = str(exc) if isinstance(exc, BridgeError) else "supervisor could not admit job"
+        print(json.dumps({"error": message}), flush=True)
+        return 1
+    finally:
+        manager.close()
 
 
 def _tool_result(request_id, value, is_error=False):
@@ -639,9 +841,12 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--job-root", type=Path, default=default_job_root())
     parser.add_argument("--worker-script", type=Path, default=Path(__file__).with_name("deepseek_worker.py"))
     parser.add_argument("--max-concurrent", type=int, default=MAX_CONCURRENT)
+    parser.add_argument("--supervise", action="store_true", help=argparse.SUPPRESS)
     args = parser.parse_args(argv)
     try:
-        manager = JobManager(JobStore(args.job_root), args.worker_script, args.max_concurrent)
+        if args.supervise:
+            return supervise(args)
+        manager = PersistentManager(JobStore(args.job_root), args.worker_script, args.max_concurrent)
         return run_stdio(manager)
     except (OSError, JobStoreError, BridgeError) as exc:
         print(f"deepseek MCP bridge startup failed: {exc}", file=sys.stderr)

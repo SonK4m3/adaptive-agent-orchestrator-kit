@@ -5,6 +5,26 @@ import tomllib
 from package_layout import distribution_files
 
 
+def validate_frontmatter(path):
+    # Portable subset for the shipped name/description metadata.
+    import json
+    text = path.read_text(encoding='utf-8')
+    head, metadata, _ = text.split('---\n', 2)
+    name, line = metadata.splitlines()
+    assert not head and name == 'name: ' + path.parent.name and line.startswith('description: '), path
+    value = line.removeprefix('description: ')
+    if value.startswith('"'):
+        value = json.loads(value)
+    else:
+        assert ': ' not in value and ' #' not in value and value[:1].isalpha(), path
+    assert isinstance(value, str) and value.strip(), path
+    try:
+        import yaml
+    except ImportError:
+        return
+    assert yaml.safe_load(metadata) == {'name': path.parent.name, 'description': value}, path
+
+
 def validate_navigation(skill):
     """Check portable skill links and specific package-level navigation contracts."""
     roles = (skill / 'references/roles.md').read_text(encoding='utf-8')
@@ -25,26 +45,16 @@ def validate_navigation(skill):
 root = Path(__file__).resolve().parents[1]
 assert (root / 'scripts/manage.py').is_file()
 assert (root / 'eval/scenarios/catalog.md').is_file()
-skills = [root / 'skills' / 'adaptive-agent-orchestrator', root / 'skills' / 'astra-orchestrator']
-setup_skill = root / 'skills/adaptive-orchestrator-setup/SKILL.md'
-assert setup_skill.read_text(encoding='utf-8').startswith('---\nname: adaptive-orchestrator-setup\n')
-for skill in skills:
-    validate_navigation(skill)
-    entry = (skill / 'SKILL.md').read_text(encoding='utf-8')
-    assert entry.startswith('---\nname: ' + skill.name + '\n')
-    for path in skill.rglob('*.md'):
-        text = path.read_text(encoding='utf-8')
-        for target in re.findall(r'\]\(([^)]+)\)', text):
-            if '://' not in target and not target.startswith('#'):
-                assert (path.parent / target.split('#')[0]).exists(), (path, target)
-    patterns = (skill / 'references/patterns.md').read_text(encoding='utf-8')
-    assert patterns.count('```mermaid') == 11
-    assert '## 11. Optional review fan-out' in patterns
-for folder in ('assets', 'references'):
-    first = {p.relative_to(skills[0]): p.read_bytes() for p in (skills[0] / folder).rglob('*') if p.is_file()}
-    second = {p.relative_to(skills[1]): p.read_bytes() for p in (skills[1] / folder).rglob('*') if p.is_file()}
-    assert first == second, f'{folder} differs between skill aliases'
-assert skills[0].joinpath('SKILL.md').read_text(encoding='utf-8').split('---', 2)[2] == skills[1].joinpath('SKILL.md').read_text(encoding='utf-8').split('---', 2)[2], 'Skill policy bodies differ'
+runtime = root / 'skills/adaptive-agent-orchestrator'
+setup = root / 'skills/adaptive-orchestrator-setup'
+expected = {runtime / 'SKILL.md', setup / 'SKILL.md'}
+assert set((root / 'skills').glob('*/SKILL.md')) == expected
+for entrypoint in expected:
+    validate_frontmatter(entrypoint)
+validate_navigation(runtime)
+patterns = (runtime / 'references/patterns.md').read_text(encoding='utf-8')
+assert patterns.count('```mermaid') == 11
+assert '## 11. Optional review fan-out' in patterns
 for name, capacity in [('adaptive', 4), ('adaptive-max-2-subagents', 2)]:
     data = tomllib.loads((root / 'profiles' / name / 'profile.toml').read_text(encoding='utf-8'))
     assert data['schema'] == 1 and data['name'] == name
@@ -72,4 +82,4 @@ for path in roles:
     assert role['model'] and role['model_reasoning_effort']
     assert role['sandbox_mode'] in ('read-only', 'workspace-write')
     assert role['developer_instructions'].strip()
-print('PASS: skill links, alias resources, 11 diagrams per alias, 9 parsed role TOMLs')
+print('PASS: runtime and setup skills, 11 routing diagrams, 9 parsed role TOMLs')
