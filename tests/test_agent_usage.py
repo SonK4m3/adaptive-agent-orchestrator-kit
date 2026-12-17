@@ -1,4 +1,6 @@
 import json
+import os
+from unittest.mock import patch
 from pathlib import Path
 import sqlite3
 import sys
@@ -68,12 +70,39 @@ class UsageTests(unittest.TestCase):
         last = dict(type="turn/end", time=12, data=dict(turn=2))
         def measure(*events):
             return usage.dsh_events(map(json.dumps, [h, dict(a, time=1), *events]), "s", self.home, 9, 14)
-        row = measure(first, a, last)
+        catalog = dict(type="user/message", time=10, data=dict(
+            source=dict(kind="skill-catalog", entries=[{"name": "PRIVATE"}]),
+            content=[dict(text="PRIVATE")]))
+        row = measure(first, catalog, a, last)
+        self.assertEqual((row["first_input"], row["skills"], row["steps"][0]["uncached"]), (42, 1, 12))
+        self.assertNotIn("PRIVATE", json.dumps(row))
         self.assertEqual((row["total"], row["input"], row["cached"]), (46, 42, 30))
         self.assertIsNone(row["reasoning"])
         for seq in ((first, a), (first, a, a, last), (first, a, last, first)):
             with self.assertRaises(ValueError):
                 measure(*seq)
+
+    def test_explicit_link_is_project_scoped_and_survives_reopen(self):
+        self.fixture("root")
+        folder = self.home / "adaptive-orchestrator/analytics"
+        folder.mkdir(parents=True)
+        db = sqlite3.connect(folder / "usage.sqlite3")
+        self.addCleanup(db.close)
+        base = self.home / "deepseek-worker/jobs"
+        base.mkdir(parents=True)
+        with db:
+            run = usage.snapshot(db, self.home, self.home, SimpleNamespace(command="start", root="root"))
+        job = "f" * 32
+        with patch.dict(os.environ, CODEX_HOME=str(self.home)):
+            self.assertFalse(usage.link_job(base, self.logs, run, job))
+            self.assertFalse(usage.link_job(base, self.home, "a" * 32, job))
+            self.assertFalse(usage.link_job(self.logs, self.home, run, job))
+            self.assertTrue(usage.link_job(base, self.home, run, job))
+        args = SimpleNamespace(command="report", run=run, child=[], job=[], dsh=[])
+        result = usage.snapshot(db, self.home, self.home, args)
+        self.assertEqual(result["jobs"], [job])
+        self.assertEqual(result["rows"][0]["uncached"], 10)
+        self.assertIsNone(result["rows"][1]["total"])
 
     def test_bad_counters_fail_closed(self):
         row = usage.counters(dict(input_tokens=10, output_tokens=2, total_tokens=12))

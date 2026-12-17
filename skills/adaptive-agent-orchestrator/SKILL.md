@@ -11,12 +11,28 @@ At the start of an orchestrated coding turn run `python <scripts>/agent_usage.py
 in the active project. Resolve scripts beside the kit skills directory or in
 the active Codex home. Keep the run ID. Skip if local tracking is declined,
 unavailable or writes are disallowed. Never delay work or call a model to count tokens.
+If the start tool advertises `usage_run_id`, pass the current run ID at admission.
+When `usage_linked=true` the report discovers that job automatically. Otherwise
+include its ID manually. Never resend a job to repair analytics.
 Before handoff run `python <scripts>/agent_usage.py report RUN_ID` with repeated
-`--child THREAD_ID` for direct Codex children, `--job JOB_ID` for MCP jobs or
+`--child THREAD_ID` for direct Codex children, `--job JOB_ID` for unlinked MCP jobs or
 `--dsh SESSION_ID` for single-turn direct DSH sessions. Include only this task's IDs.
 For delegated work show the compact per-agent table and run ID inline. L0 stays quiet
 unless requested. State missing sources, unlinked children and pending final response.
 Treat these as turn snapshots. Never sum across providers or infer subscription credits.
+
+## Avoid repeated context
+
+For deterministic calculations and short local lookups use Root and existing tools.
+Prefer one worker for related outputs sharing the same inputs. Split only when
+independence, verification or latency benefits justify paying the initial context
+again. Honor explicit topology requests. Compare accepted results and actual
+step counts before changing routing. Cached tokens still count toward input.
+For a fresh read-only single attempt that needs no installed skills, consider
+`context_mode="lean"` if the MCP schema advertises it. For CLI use
+`--context-mode lean`. Keep default for coding, skill-dependent work, uncertain
+requirements and continuation. Inspect first input and observed skill count.
+Do not infer cost or guaranteed speedups from one sample.
 
 ## Model routing and delegation
 

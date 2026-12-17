@@ -7,6 +7,8 @@ import json
 import os
 from pathlib import Path, PurePosixPath, PureWindowsPath
 import shutil
+import sqlite3
+import re
 import subprocess
 import sys
 import threading
@@ -233,6 +235,8 @@ TOOL_DEFINITIONS = [
          "task": {"type": "string", "minLength": 1},
          "input_paths": {"type": "array", "items": {"type": "string"}, "maxItems": 256},
          "workspace": {"type": "string"},
+         "usage_run_id": {"type": "string", "pattern": "^[a-f0-9]{32}$"},
+         "context_mode": {"type": "string", "enum": ["default", "lean"]},
          "permission_mode": {"type": "string", "enum": ["read-only", "workspace-write"]},
          "timeout_seconds": {"type": "integer", "minimum": 1, "maximum": MAX_TIMEOUT_SECONDS},
          "total_seconds": {"type": "integer", "minimum": 601, "maximum": 3600},
@@ -356,9 +360,12 @@ class JobManager:
               permission_mode: str = "read-only", timeout_seconds: int = 600,
               checkpoint_id: str | None = None, task_id: str | None = None,
               session_id: str | None = None, partial_reviewed: bool = False,
-              total_seconds=None, max_attempts=None, expected_attempt=None) -> dict:
+              total_seconds=None, max_attempts=None, expected_attempt=None, context_mode="default") -> dict:
         if not isinstance(task, str) or not task.strip() or len(task.encode("utf-8")) > MAX_TASK_BYTES:
             raise BridgeError("task must be non-empty UTF-8 text within the 512 KiB limit")
+        if context_mode not in ("default", "lean") or (context_mode == "lean" and
+                (permission_mode != "read-only" or session_id or task_id or total_seconds is not None)):
+            raise BridgeError("lean requires a fresh single read-only attempt")
         if type(timeout_seconds) is not int or not 1 <= timeout_seconds <= MAX_TIMEOUT_SECONDS:
             raise BridgeError("timeout_seconds must be between 1 and 600")
         if permission_mode not in {"read-only", "workspace-write"}:
@@ -443,6 +450,8 @@ class JobManager:
             progress_path = self._progress_path(task_id, attempt)
             cmd = [sys.executable, str(self.worker_script), "--permission-mode", permission_mode,
                    "--timeout-seconds", str(timeout_seconds), "--progress-file", str(progress_path)]
+            if context_mode == "lean":
+                cmd.extend(["--context-mode", "lean"])
             if session_id or record.get("session_id"):
                 cmd.extend(["--session-id", session_id or record["session_id"]])
             active = None
@@ -672,7 +681,19 @@ class JobManager:
         if name == "deepseek_task_start":
             if {"session_id", "task_id", "partial_reviewed", "expected_attempt"} & args.keys():
                 raise BridgeError("use followup for persisted sessions")
-            return self.start(**args)
+            args = dict(args)
+            run = args.pop("usage_run_id", None)
+            if run is not None and (not isinstance(run, str) or not re.fullmatch("[a-f0-9]{32}", run)):
+                raise BridgeError("invalid usage_run_id")
+            receipt = self.start(**args)
+            if run:
+                try:
+                    from agent_usage import link_job
+                    linked = link_job(self.store.root, self.workspace_root, run, receipt["task_id"])
+                except (ImportError, sqlite3.Error, OSError, ValueError):
+                    linked = False
+                receipt["usage_linked"] = linked
+            return receipt
         if name == "deepseek_task_status":
             return self.status(args["task_id"])
         if name == "deepseek_task_list":
@@ -707,12 +728,12 @@ class PersistentManager(JobManager):
     def start(self, *, task: str, input_paths: list[str], workspace=None,
               permission_mode="read-only", timeout_seconds=600, checkpoint_id=None,
               task_id=None, session_id=None, partial_reviewed=False,
-              total_seconds=None, max_attempts=None, expected_attempt=None):
+              total_seconds=None, max_attempts=None, expected_attempt=None, context_mode="default"):
         if not isinstance(task, str) or not task.strip() or len(task.encode("utf-8")) > MAX_TASK_BYTES:
             raise BridgeError("invalid task size")
         if permission_mode not in ("read-only", "workspace-write"):
             raise BridgeError("unsupported permission mode")
-        request = dict(task=task, input_paths=input_paths, workspace=workspace,
+        request = dict(task=task, input_paths=input_paths, workspace=workspace, context_mode=context_mode,
                        permission_mode=permission_mode, timeout_seconds=timeout_seconds,
                        checkpoint_id=checkpoint_id, task_id=task_id, session_id=session_id,
                        total_seconds=total_seconds, max_attempts=max_attempts,

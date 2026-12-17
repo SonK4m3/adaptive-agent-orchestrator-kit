@@ -56,10 +56,14 @@ def dsh_events(lines, sid, cwd, start, end):
     turn = model = None
     events = {}
     models = set()
+    skills = tools = None
+    prompt_chars = {}
+    steps = []
     for line in lines:
         event = json.loads(line)
         kind, data = event["type"], event["data"]
         if kind == "request/header":
+            tools = len(data["header"].get("tools", []))
             model = label(data["header"]["config"].get("model"))
         if not start <= event["time"] <= end:
             continue
@@ -67,17 +71,34 @@ def dsh_events(lines, sid, cwd, start, end):
             if active or finished:
                 raise ValueError("ambiguous attempt")
             active, turn = True, data["turn"]
+        elif active and not events and kind in ("user/message", "system/message"):
+            message = data.get("message", data)
+            source = message.get("source", {})
+            name = source.get("kind")
+            if name in ("user", "system-prompt", "agent-instructions", "runtime-context", "skill-catalog"):
+                content = message.get("content", [])
+                size = len(content) if isinstance(content, str) else sum(
+                    len(part.get("text", "")) for part in content if isinstance(part, dict))
+                prompt_chars[name] = prompt_chars.get(name, 0) + size
+                if name == "skill-catalog" and isinstance(source.get("entries"), list):
+                    skills = len(source["entries"])
         elif kind == "assistant/message":
             if not active or data["turn"] != turn or data["step"] in events:
                 raise ValueError("unscoped or duplicate step")
             events[data["step"]] = counters(data["usage"], True)
+            row = events[data["step"]]
+            steps.append(dict(step=data["step"], input=row["input"], cached=row["cached"],
+                              uncached=row["input"] - row["cached"], output=row["output"]))
             models.add(model)
         elif kind == "turn/end" and active and data["turn"] == turn:
             active, finished = False, True
     if not finished or set(events) != set(range(1, len(events) + 1)):
         raise ValueError("incomplete turn")
+    if not events:
+        raise ValueError("no measured steps")
     return dict(aggregate(events.values()), model=next(iter(models)) if len(models) == 1 else None,
-                responses=len(events), turn=turn, source="dsh-v4")
+                responses=len(events), turn=turn, source="dsh-v4", first_input=events[1]["input"],
+                skills=skills, tools=tools, prompt_chars=prompt_chars, steps=steps)
 
 
 def bounded_lines(stream):
@@ -188,9 +209,32 @@ def jobs(home, job, cwd):
             usage = report.get("usage")
             if usage and usage.get("source") == "dsh-v4" and report.get("attempt", i) == i:
                 row.update({k: number(usage.get(k)) for k in (*FIELDS, "responses", "turn")})
-                row.update(model=label(usage.get("model")), source="dsh-v4")
+                row.update(model=label(usage.get("model")), source="dsh-v4",
+                           context_mode=label(report.get("context_mode")))
+                for key in ("first_input", "skills", "tools"):
+                    row[key] = number(usage.get(key))
+                row["steps"] = [{k: number(step.get(k)) for k in
+                                 ("step", "input", "cached", "uncached", "output")}
+                                for step in usage.get("steps", []) if isinstance(step, dict)]
+                row["prompt_chars"] = {k: number(v) for k, v in usage.get("prompt_chars", {}).items()
+                                       if k in ("user", "system-prompt", "agent-instructions",
+                                                "runtime-context", "skill-catalog")}
         rows.append(row)
     return rows
+
+
+def link_job(base, cwd, run, job):
+    """Only bind a new job to an explicit run in this project's default ledger."""
+    home = Path(os.getenv("CODEX_HOME", Path.home() / ".codex")).resolve()
+    path = home / "adaptive-orchestrator/analytics/usage.sqlite3"
+    if (base != home / "deepseek-worker/jobs" or not path.is_file()
+            or path.resolve() != path or not re.fullmatch("[a-f0-9]{32}", job)):
+        return False
+    with closing(sqlite3.connect(path.as_uri() + "?mode=rw", uri=True, timeout=1)) as db, db:
+        project = hashlib.sha256(os.fsencode(str(cwd))).hexdigest()
+        cursor = db.execute("INSERT INTO job_links SELECT id, ? FROM runs WHERE id=? AND project=?",
+                            (job, run, project))
+        return cursor.rowcount == 1
 
 
 def snapshot(db, home, cwd, args):
@@ -198,6 +242,7 @@ def snapshot(db, home, cwd, args):
     db.execute("""CREATE TABLE IF NOT EXISTS runs (
         id TEXT PRIMARY KEY, project TEXT, root TEXT, turn TEXT,
         started INTEGER, updated INTEGER, snapshot TEXT, UNIQUE(project,root,turn))""")
+    db.execute("CREATE TABLE IF NOT EXISTS job_links (run TEXT, job TEXT PRIMARY KEY)")
     if args.command == "start":
         root = args.root
         turn = codex(home, root, cwd)
@@ -212,7 +257,8 @@ def snapshot(db, home, cwd, args):
     root, turn, previous, started = run
     old = json.loads(previous) if previous else {}
     children = sorted(set(args.child + old.get("children", [])) - {root})
-    tasks = sorted(set(args.job + old.get("jobs", [])))
+    linked = [r[0] for r in db.execute("SELECT job FROM job_links WHERE run=?", (args.run,))]
+    tasks = sorted(set(args.job + old.get("jobs", []) + linked))
     rows = []
     for agent, role in [(root, "root"), *((c, "child") for c in children),
                         *((j, "deepseek") for j in tasks)]:
@@ -230,6 +276,9 @@ def snapshot(db, home, cwd, args):
             raise ValueError("invalid session")
         usage = dsh_usage(sid, cwd, started * 1000, int(time.time() * 1000))
         rows.append(dict(agent=sid, role="direct-dsh", **(usage or {"total": None})))
+    for row in rows:
+        i, c = row.get("input"), row.get("cached")
+        row["uncached"] = i - c if i is not None and c is not None and i >= c else None
     result = dict(sessions=sessions, run=args.run, turn=turn, children=children, jobs=tasks,
                   measured_at=int(time.time()), rows=rows, combined_total=None)
     db.execute("UPDATE runs SET updated=?,snapshot=? WHERE id=?",
@@ -239,16 +288,21 @@ def snapshot(db, home, cwd, args):
 
 def render(report):
     print("Usage snapshot", report["run"])
-    print("| Agent | Model | Input | Cached | Output | Reasoning | Total |")
-    print("|---|---|---:|---:|---:|---:|---:|")
+    print("| Agent | Model | Input | Cached | Uncached | Output | Reasoning | Total |")
+    print("|---|---|---:|---:|---:|---:|---:|---:|")
     for row in report["rows"]:
         agent = row["role"] + "/" + row["agent"].removeprefix("session-")[:8]
         if row.get("source") == "codex-response":
             agent += "@" + row["turn"][-8:]
         if "attempt" in row:
             agent += "#" + str(row["attempt"])
-        values = [agent, row.get("model"), *(row.get(k) for k in FIELDS)]
+        values = [agent, row.get("model"), *(row.get(k) for k in ("input", "cached", "uncached", "output", "reasoning", "total"))]
         print("| " + " | ".join(str(v) if v is not None else "?" for v in values) + " |")
+    for row in report["rows"]:
+        if row.get("first_input") is not None:
+            print(f'{row["agent"][:8]} #{row.get("attempt", 1)} '
+                  f'first input {row["first_input"]}, responses {row["responses"]}, '
+                  f'skills {row.get("skills")}, tools {row.get("tools")}')
     print("Listed agents only. ? = unknown. Cache included in input. No billing total.")
 
 

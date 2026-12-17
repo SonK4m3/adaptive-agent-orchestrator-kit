@@ -292,6 +292,17 @@ class DeepSeekMcpTests(unittest.TestCase):
                     self.manager.call("deepseek_task_followup", args | dict(expected_attempt=2, checkpoint_id="cp3"))
         self.assertEqual(self.manager.status(task_id)["attempt"], 2)
 
+    def test_lean_and_tracking_admission(self):
+        start = "deepseek_task_start"
+        args = dict(task="read", input_paths=["src"], context_mode="lean")
+        for extra in (dict(permission_mode="workspace-write"), dict(context_mode="bogus"),
+                      dict(usage_run_id="bad"), dict(total_seconds=1800, max_attempts=2, checkpoint_id="x")):
+            with self.assertRaises(BridgeError):
+                self.manager.call(start, args | extra)
+        receipt = self.manager.call(start, args | dict(usage_run_id="a"*32))
+        self.assertFalse(receipt["usage_linked"])
+        self.assertEqual(self.wait_terminal(receipt["task_id"])["status"], "completed")
+
     def test_timeout_before_first_event_preserves_cause(self):
         task_id = self.budgeted(first="silent")
         self.assertEqual(self.manager.status(task_id)["status"], "timed_out")

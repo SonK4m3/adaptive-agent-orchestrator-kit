@@ -17,6 +17,7 @@ import subprocess
 import sys
 import time
 import threading
+import tempfile
 
 from process_guard import spawn_process
 
@@ -326,10 +327,13 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--timeout-seconds", type=int, default=600,
                         help="maximum run time (1-600 seconds; default: 600)")
     parser.add_argument("--session-id", help="explicitly resume an existing DSH session")
+    parser.add_argument("--context-mode", choices=("default", "lean"), default="default")
     parser.add_argument("--progress-file", help="new absolute path for bounded, sanitized lifecycle events")
     parser.add_argument("--max-stdout-bytes", type=int, default=MAX_STDOUT)
     parser.add_argument("--max-stderr-bytes", type=int, default=MAX_STDERR)
     args = parser.parse_args(argv)
+    if args.context_mode == "lean" and (args.session_id or args.permission_mode != "read-only"):
+        parser.error("lean requires a fresh read-only task")
     if not 1 <= args.timeout_seconds <= 600:
         parser.error("--timeout-seconds must be between 1 and 600")
     if args.session_id is not None and not re.fullmatch(r"[A-Za-z0-9_.:-]{1,128}", args.session_id):
@@ -356,6 +360,14 @@ def main(argv: list[str] | None = None) -> int:
 
     environment = child_environment(os.environ, args.permission_mode)
     command: list[str] = [executable, "--profile", "headless"]
+    overlay = None
+    if args.context_mode == "lean":
+        # Never accept user-supplied patch contents or paths.
+        overlay = tempfile.TemporaryDirectory(prefix="ao-lean-", ignore_cleanup_errors=True)
+        patch = Path(overlay.name) / "catalog.yml"
+        patch.write_text("- id: skill-filesystem\n  disabled: true\n"
+                         "- id: upstream-skills\n  disabled: true\n", encoding="ascii")
+        command.extend(["--patch", str(patch)])
     if args.session_id is not None:
         command.extend(["--session-id", args.session_id])
     command.extend(["--json", "-"])
@@ -401,7 +413,7 @@ def main(argv: list[str] | None = None) -> int:
             failure_layer = "wrapper_cleanup"
         else:
             failure_layer = None
-        report = {"status": reason or ("cleanup_error" if cleanup_errors else
+        report = {"context_mode": args.context_mode, "status": reason or ("cleanup_error" if cleanup_errors else
                                        "completed" if success else "failed"),
                   "failure_layer": failure_layer,
                   "exit_code": proc.returncode, "elapsed_ms": elapsed_ms,
@@ -437,6 +449,8 @@ def main(argv: list[str] | None = None) -> int:
               "elapsed_ms": elapsed_ms, **permissions})
         return 1
     finally:
+        if overlay is not None:
+            overlay.cleanup()
         if progress is not None and not progress.stream.closed:
             progress.close()
         if guard is not None:
