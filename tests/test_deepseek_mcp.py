@@ -24,6 +24,9 @@ sid = "session-fake"
 if "--session-id" in args:
     sid = args[args.index("--session-id") + 1]
 task = sys.stdin.read()
+if task == "silent":
+    print(json.dumps({"status":"timeout","failure_layer":"wrapper","cleanup_errors":[]}))
+    sys.exit()
 if task == "switch": sid = "wrong-session"
 progress.write_text(json.dumps({"event_type":"session","session_id":sid,"observed_at":"now"})+"\n", encoding="utf-8")
 if task == "sleep":
@@ -288,6 +291,14 @@ class DeepSeekMcpTests(unittest.TestCase):
                 with self.assertRaisesRegex(BridgeError, "budget exhausted"):
                     self.manager.call("deepseek_task_followup", args | dict(expected_attempt=2, checkpoint_id="cp3"))
         self.assertEqual(self.manager.status(task_id)["attempt"], 2)
+
+    def test_timeout_before_first_event_preserves_cause(self):
+        task_id = self.budgeted(first="silent")
+        self.assertEqual(self.manager.status(task_id)["status"], "timed_out")
+        self.assertEqual(self.manager.result(task_id)["failure_layer"], "wrapper")
+        with self.assertRaises(BridgeError):
+            self.manager.call("deepseek_task_followup", dict(task_id=task_id, task="next",
+                              checkpoint_id="cp2", expected_attempt=1, partial_reviewed=True))
 
     def test_unexpected_session_stops_chain(self):
         task_id = self.budgeted()

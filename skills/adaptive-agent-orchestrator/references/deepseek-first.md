@@ -38,6 +38,18 @@ Read the selected `scripts/deepseek_worker.py --help` and implementation before 
 
 The wrapper starts `dsh --profile headless --json -` in the caller's current directory and emits one JSON report. An explicit `--session-id ID` adds DSH's `--session-id ID` to resume that persisted session; the continuation task is still sent on stdin. Record the wrapper's exit code separately from the child's `exit_code`. `status=completed` and a final answer indicate session completion, not accepted implementation. `final_reason` preserves a bounded categorical reason from DSH's final event. `failure_layer` distinguishes wrapper timeout/output/I/O, invalid event protocol, DSH failure and cleanup failure. A timeout imposed by the parent Codex runtime may terminate the wrapper before it emits a report; that case has no wrapper evidence and must be recorded as an outer-runtime interruption, not guessed to be a DSH/provider timeout. The wrapper's `effective_permission_mode: null` and `permission_verification: unverified` are intentional: the wrapper report does not observe DSH's composed session permissions. On the tested DSH 0.2.1-rc.3, the public headless JSON stream does not include permission events, so a successful write or the requested `DSH_PERMISSION_MODE` alone cannot verify the active mode.
 
+### Independent worker on Windows
+
+When a task must survive closing Codex, check the stdio registration for
+`--independent-service` and verify the admission receipt reports
+`execution_host=windows-task-scheduler`. Report the task ID immediately.
+An accepted attempt may keep consuming credits after the client exits. Do not
+promise survival from the synchronous CLI or default stdio mode. If admission is
+uncertain, list existing jobs before retrying. On reconnect use the same user,
+workspace and job root. Inspect the result and recheck the current checkout.
+Only the accepted attempt runs unattended. No automatic approval, continuation,
+reboot recovery, source patch application or final acceptance is delegated.
+
 ### Long MCP tasks
 
 For a 30–60 minute task with authorized bounded continuation, inspect the actual MCP tool schema first. Require support for `total_seconds`, `max_attempts` and `expected_attempt`. When absent report the limitation. Never silently split a hard budget into new jobs. Leave ordinary tasks unchanged.

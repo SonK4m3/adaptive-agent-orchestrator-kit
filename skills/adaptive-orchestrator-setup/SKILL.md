@@ -34,6 +34,8 @@ startup_timeout_sec = 15
 tool_timeout_sec = 60
 ```
 
+For Windows users who explicitly request running after Codex closes, preview the on-demand, limited-user Task Scheduler registration separately. After approval run `python "<CODEX_HOME>/scripts/deepseek_service.py" install` and `status` with the MCP Python interpreter and same CODEX_HOME. Add `"--independent-service"` to the existing stdio args. Keep cwd unset. DSH must work outside Codex. This covers an accepted attempt until its deadline, not subsequent reviews or a reboot. To undo, drain jobs, remove the flag, reload MCP and run the service script with `uninstall` before removing helper files.
+
 3. Parse TOML and verify only the requested table changed. Run `python scripts/manage.py doctor --target "<CODEX_HOME>"` and `codex mcp get deepseek_async`. On a failed config write restore the verified original if no concurrent edits occurred. To disable later, remove only this registration via `codex mcp remove deepseek_async`.
 4. Open fresh sessions in two independent trusted repositories. Confirm seven tools and workspace isolation. Only with explicit inference permission, start distinct read-only synthetic tasks with explicit absolute workspace matching the active cwd, check each list/result, denied cross-project reads and reconnect by original ID. If cwd differs, stop and report the mismatch. A full host shutdown can kill descendants on Windows. Never replay unknown jobs automatically.
 5. Report actual checks, backup, gaps and the next-session prompt. Stop here. Never run project registration as part of global setup.

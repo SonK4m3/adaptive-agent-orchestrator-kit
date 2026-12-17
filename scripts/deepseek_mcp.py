@@ -191,6 +191,7 @@ def _write_artifacts(job_dir: Path, attempt: int, report: dict, wrapper_stdout: 
         "cleanup_errors": report.get("cleanup_errors", []),
         "changed_paths": changed,
         "binary_paths_without_text_diff": binary,
+        "usage": report.get("usage"),
         "answer": report.get("answer"),
         "wrapper_report_observed": bool(wrapper_stdout),
     }
@@ -522,7 +523,8 @@ class JobManager:
             session_id = report.get("session_id") or record.get("session_id")
             if active.budgeted:
                 observed = report.get("session_id")
-                if not wrapper_timed_out and (not observed or (active.expected_session and observed != active.expected_session)
+                missing_session = not observed and report.get("status") != "timeout"
+                if not wrapper_timed_out and (missing_session or (observed and active.expected_session and observed != active.expected_session)
                         or report.get("final_session_id") not in (None, observed)
                         or report.get("protocol_errors") or report.get("job_failed")
                         or (report.get("status") == "completed" and
@@ -626,6 +628,7 @@ class JobManager:
                            timeout_seconds=data.get("timeout_seconds"))
         return {**details, "task_id": task_id, "status": record["status"], "failure_layer": record["failure_layer"],
                 "session_id": record["session_id"], "final_reason": record["final_reason"],
+                "usage": data.get("usage"),
                 "answer": answer[:MAX_RETURN_TEXT] if truncated else answer,
                 "answer_truncated": truncated, "changed_paths": changed_paths[:MAX_RETURN_PATHS],
                 "changed_paths_count": len(changed_paths),
@@ -699,6 +702,8 @@ class JobManager:
 class PersistentManager(JobManager):
     """MCP transports are clients. A separate supervisor owns each accepted job."""
 
+    independent_service = False
+
     def start(self, *, task: str, input_paths: list[str], workspace=None,
               permission_mode="read-only", timeout_seconds=600, checkpoint_id=None,
               task_id=None, session_id=None, partial_reviewed=False,
@@ -715,6 +720,11 @@ class PersistentManager(JobManager):
         payload = json.dumps(request, ensure_ascii=False).encode("utf-8")
         if len(payload) > MAX_RPC_LINE_BYTES:
             raise BridgeError("request exceeds bridge limit")
+        if self.independent_service:
+            from deepseek_service import submit
+            if workspace is not None and Path(workspace).expanduser().resolve(strict=True) != self.workspace_root:
+                raise BridgeError("workspace must match the configured project")
+            return submit(self.store.root, self.workspace_root, request, self.max_concurrent)
         cmd = [sys.executable, str(Path(__file__).resolve()), "--supervise",
                "--job-root", str(self.store.root), "--worker-script", str(self.worker_script),
                "--max-concurrent", str(self.max_concurrent)]
@@ -746,6 +756,12 @@ class PersistentManager(JobManager):
         if not ready.wait(30) or not reply:
             raise BridgeError("admission uncertain; list jobs before retrying")
         if "error" in reply[0]:
+            # A rejected supervisor owns no work. Release its Windows cwd
+            # before returning control to a caller that may remove it.
+            try:
+                proc.wait(timeout=3)
+            except subprocess.TimeoutExpired:
+                pass
             raise BridgeError(reply[0]["error"])
         return reply[0]
 
@@ -788,6 +804,15 @@ def supervise(args) -> int:
     manager = JobManager(JobStore(args.job_root), args.worker_script, args.max_concurrent)
     try:
         request = json.loads(sys.stdin.buffer.read(MAX_RPC_LINE_BYTES + 1))
+    except ValueError:
+        print(json.dumps({"error": "invalid supervisor request"}), flush=True)
+        return 1
+    return run_attempt(manager, request, lambda result: print(json.dumps(result), flush=True))
+
+
+def run_attempt(manager, request, respond) -> int:
+    """Keep supervision independent of the caller's receipt channel."""
+    try:
         for index in range(manager.max_concurrent):
             try:
                 slot = claim_attempt(manager.store.root, f"slot-{index}")
@@ -803,7 +828,7 @@ def supervise(args) -> int:
             heartbeat = folder / f"heartbeat-{receipt['attempt']}"
             cancel = folder / f"cancel-{receipt['attempt']}"
             try:
-                print(json.dumps(receipt), flush=True)
+                respond(receipt)
             except OSError:
                 # The client may have vanished immediately after admission.
                 pass
@@ -828,7 +853,7 @@ def supervise(args) -> int:
             return 0
     except (ValueError, OSError, TypeError) as exc:
         message = str(exc) if isinstance(exc, (BridgeError, JobStoreError)) else "supervisor could not admit job"
-        print(json.dumps({"error": message}), flush=True)
+        respond({"error": message})
         return 1
     finally:
         manager.close()
@@ -912,12 +937,18 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--job-root", type=Path, default=default_job_root())
     parser.add_argument("--worker-script", type=Path, default=Path(__file__).with_name("deepseek_worker.py"))
     parser.add_argument("--max-concurrent", type=int, default=MAX_CONCURRENT)
+    parser.add_argument("--independent-service", action="store_true",
+                        help="Use the installed per-user Windows worker service for admissions")
     parser.add_argument("--supervise", action="store_true", help=argparse.SUPPRESS)
     args = parser.parse_args(argv)
     try:
         if args.supervise:
             return supervise(args)
         manager = PersistentManager(JobStore(args.job_root), args.worker_script, args.max_concurrent)
+        if args.independent_service:
+            if os.name != "nt" or args.worker_script.resolve() != Path(__file__).with_name("deepseek_worker.py").resolve():
+                raise BridgeError("independent service requires Windows and the installed worker")
+            manager.independent_service = True
         return run_stdio(manager)
     except (OSError, JobStoreError, BridgeError) as exc:
         print(f"deepseek MCP bridge startup failed: {exc}", file=sys.stderr)

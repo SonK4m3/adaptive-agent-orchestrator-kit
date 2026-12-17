@@ -6,6 +6,10 @@ An installable Codex skill kit for software engineering. It chooses the smallest
 
 Diagrams in this repository are reference patterns, not executable workflows. Actual behavior comes from the skill instructions, installed agent definitions, and the subagent tools available in the active Codex runtime.
 
+## Run an accepted DeepSeek attempt after closing Codex
+
+The optional [Windows user service](guides/INSTALLATION.md#optional-windows-independent-worker-service) uses an on-demand scheduled task for stdio MCP. Wait for a task ID and `execution_host=windows-task-scheduler` before closing Codex. Reopen the same project to inspect artifacts and decide whether to continue. Billing may continue until the attempt stops. No unattended review or replay.
+
 ## Inline status
 
 Ask `$adaptive-agent-orchestrator Show the workstreams and verification evidence inline.`
@@ -317,3 +321,5 @@ For team measurement before/during/after tasks, the standalone `task-retro-surve
 ## License
 
 The kit is MIT-licensed. Bundled role definitions adapted from `donvito/codex-astra-luna-orchestrator` retain the upstream Apache-2.0 attribution and notices; see [`ATTRIBUTION.md`](ATTRIBUTION.md) and [`UPSTREAM-LICENSE.txt`](UPSTREAM-LICENSE.txt).
+
+[Per-agent token usage](guides/AGENT-USAGE.md)

@@ -4,6 +4,10 @@ Bộ skill Codex cài được cho công việc phần mềm: chọn topology L0
 
 **Ưu tiên:** làm đúng, đủ yêu cầu → deadline/thời gian → token và chi phí.
 
+## Chạy DeepSeek khi đóng Codex trên Windows
+
+[Bật dịch vụ theo tài khoản Windows](guides/INSTALLATION.md#optional-windows-independent-worker-service) cho MCP stdio. Sau khi nhận mã task và `execution_host=windows-task-scheduler`, bạn có thể đóng Codex. DSH vẫn có thể dùng credit đến khi xong chặng đã nhận hoặc hết hạn. Mở lại đúng project để xem kết quả, duyệt patch và quyết định chặng tiếp theo. Dịch vụ không tự khởi động lại task khi đăng xuất hoặc reboot.
+
 ## Xem tiến độ trong chat
 
 Thử `$adaptive-agent-orchestrator Hiển thị các nhánh công việc và bằng chứng nghiệm thu ngay trong chat.`
@@ -113,3 +117,5 @@ Muốn thử fixture: copy `eval/fixtures/independent` ra scratch project, yêu 
 Xem [hướng dẫn tiếng Anh](README.md), [kết quả và giới hạn xác minh](VALIDATION.md), [scenario](eval/scenarios/catalog.md), [ghi nhận nguồn](ATTRIBUTION.md) và [hướng dẫn phát hành](guides/RELEASING.md).
 
 Gói chưa có benchmark so sánh đủ điều kiện chất lượng; không khẳng định tiết kiệm token/thời gian hay tốt nhất cho mọi task. GitHub Actions được cấu hình để test Windows/macOS/Linux, nhưng trạng thái xanh chỉ được khẳng định sau khi workflow chạy thật.
+
+[Thống kê token từng agent](guides/AGENT-USAGE.md)

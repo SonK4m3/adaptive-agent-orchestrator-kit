@@ -18,7 +18,7 @@ To add only the DeepSeek bridge role to an existing Codex home without replacing
 
 Choose user-wide setup in [the setup skill](../skills/adaptive-orchestrator-setup/SKILL.md#user-wide-setup-explicit-choice-only) to register stdio once in Codex home. Omit cwd so each Codex thread can launch in its own workspace. Keep the script and Python paths absolute. Check for same-name project overrides. Verify with `codex mcp get deepseek_async` and fresh sessions in two repositories. A global tool registration does not authorize sending any project data. Use only explicitly selected, shareable inputs.
 
-On Windows a full Codex App Server shutdown may terminate the worker tree. Reloading MCP while the host remains open and shutting down the entire host are different lifecycle events. Inspect unknown jobs manually. For independence from host shutdown use a separately launched project-scoped HTTP service.
+On Windows a full Codex App Server shutdown may terminate the worker tree. The optional [independent worker service](#optional-windows-independent-worker-service) can keep an already accepted attempt running after Desktop exit, with no reboot or logoff guarantee. Reloading MCP while the host remains open and shutting down the entire host are different lifecycle events. Inspect unknown jobs manually. For independence from host shutdown use the optional Windows independent worker service or a separately launched project-scoped HTTP service.
 
 ### Optional asynchronous DeepSeek MCP bridge
 
@@ -69,7 +69,8 @@ MCP does not request cancellation. Work can keep using provider credits. Use
 `deepseek_task_cancel` and confirm a terminal status to stop a task.
 
 To reconnect, start either transport with the same resolved workspace and local
-job root. Use `deepseek_task_list` if the receipt was lost, then
+job root (and the same Windows user when using the independent worker service).
+Use `deepseek_task_list` if the receipt was lost, then
 `deepseek_task_status`, `deepseek_task_wait` and `deepseek_task_result` with the
 original ID. A wait timeout leaves the worker running. The supervisor updates
 `heartbeat_age_seconds` through a per-attempt marker about once per second.
@@ -78,10 +79,12 @@ recheck the current checkout before applying it.
 
 The default cap is three simultaneous attempts per job root. Excess submissions
 are rejected. Pending prompts are not queued on disk. The wrapper deadline
-(600 seconds maximum), provider failures, machine shutdown and host policies
-that kill all descendants still apply. For clients that forcibly terminate
-process trees, launch the loopback HTTP server independently of Codex.
-The synchronous CLI wrapper does not gain this lifecycle.
+(600 seconds maximum), provider failures and machine shutdown still apply.
+Host policies that kill all descendants also apply; the optional Windows
+independent worker service can keep an already accepted attempt running after
+Desktop exit, with no reboot or logoff guarantee. For clients that forcibly
+terminate process trees, use that service or launch the loopback HTTP server
+independently of Codex. The synchronous CLI wrapper does not gain this lifecycle.
 
 If the supervisor crashes, the bridge checks its lock and worker PID. An unknown
 attempt requires manual inspection and a new bounded task. For failed or timed-out
@@ -138,10 +141,52 @@ completed:
 Follow-up must use the same persisted DSH session, workspace and permission mode,
 and the prior attempt must have stopped cleanly. Stale attempts with an unexpected
 `expected_attempt` are rejected. The bridge never replays an attempt automatically,
-including after failure, timeout, cancellation or host shutdown. A host shutdown
-can terminate the supervisor, worker tree and cleanup processes; inspect status,
-artifacts and leftover processes before retrying, and never treat a host restart as
-acceptance. Work may still consume provider credits.
+including after failure, timeout, cancellation or host shutdown. Without the
+optional Windows independent worker service, a host shutdown can terminate the
+supervisor, worker tree and cleanup processes; the service runs only an already
+accepted attempt after Desktop exit and has no reboot or logoff guarantee.
+Inspect status, artifacts and leftover processes before retrying, and never treat
+a host restart as acceptance. Work may still consume provider credits.
+
+#### Optional Windows independent worker service
+
+On Windows, the optional independent worker service registers one on-demand
+Task Scheduler entry per user and job root. It runs as an interactive limited
+account, has no login trigger, and opens no network listener. It is not used
+until explicitly enabled for the stdio server.
+
+Use the same Python interpreter and Windows account as the MCP server.
+These examples assume the default user installation. Adjust the script path
+for a custom Codex home and pass the same `--job-root` on every command
+if configured. Register the service and verify its status.
+
+```powershell
+python "$HOME/.codex/scripts/deepseek_service.py" install
+python "$HOME/.codex/scripts/deepseek_service.py" status
+```
+
+Then add `--independent-service` to the existing `deepseek_async` stdio `args`
+in the active user or project Codex config and reload Codex:
+
+```toml
+args = ["<absolute-CODEX_HOME>/scripts/deepseek_mcp.py", "--independent-service"]
+```
+
+The service must use the same Windows user and job root as Codex. DSH must
+already work outside Codex in that environment. Short-lived handoff files are
+encrypted with Windows DPAPI. Stale handoffs older than 15 minutes are pruned on the next submission. Job artifacts remain sensitive. The same
+600-second checkpoint limit still applies. After the Desktop host exits, the
+service runs only an attempt that was already accepted. It never grants
+automatic approval or replays an attempt. Root must reconnect with the same
+user and job root to review results and continue. No reboot or logoff guarantee
+applies.
+
+To uninstall, drain jobs, remove `--independent-service` from the
+`deepseek_async` stdio args, reload Codex, then run:
+
+```powershell
+python "$HOME/.codex/scripts/deepseek_service.py" uninstall
+```
 
 #### Shared HTTP server and dashboard pilot
 

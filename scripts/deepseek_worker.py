@@ -365,6 +365,7 @@ def main(argv: list[str] | None = None) -> int:
         # Windows batch launchers require cmd.exe; delegated task content stays on stdin.
         command_string = subprocess.list2cmdline(command)
         shell = True
+    usage_start = time.time_ns() // 1_000_000
     started = time.monotonic()
     proc = guard = None
     permissions = {"requested_permission_mode": args.permission_mode,
@@ -420,6 +421,12 @@ def main(argv: list[str] | None = None) -> int:
         if progress:
             report["progress_events_written"] = progress.written
             report["progress_write_errors"] = progress.errors
+        try:
+            from agent_usage import dsh_usage
+            report["usage"] = dsh_usage(parsed["session_id"], Path.cwd(), usage_start,
+                                        time.time_ns() // 1_000_000)
+        except ImportError:
+            report["usage"] = None
         if success:
             report["answer"] = parsed["answer"]
         emit(report)

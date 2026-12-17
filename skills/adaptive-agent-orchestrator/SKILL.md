@@ -5,6 +5,19 @@ description: "Hybrid coding orchestration: default to DeepSeek-first delegation 
 
 # Adaptive coding orchestration — v3 routing policy
 
+## Local usage snapshots
+
+At the start of an orchestrated coding turn run `python <scripts>/agent_usage.py start`
+in the active project. Resolve scripts beside the kit skills directory or in
+the active Codex home. Keep the run ID. Skip if local tracking is declined,
+unavailable or writes are disallowed. Never delay work or call a model to count tokens.
+Before handoff run `python <scripts>/agent_usage.py report RUN_ID` with repeated
+`--child THREAD_ID` for direct Codex children, `--job JOB_ID` for MCP jobs or
+`--dsh SESSION_ID` for single-turn direct DSH sessions. Include only this task's IDs.
+For delegated work show the compact per-agent table and run ID inline. L0 stays quiet
+unless requested. State missing sources, unlinked children and pending final response.
+Treat these as turn snapshots. Never sum across providers or infer subscription credits.
+
 ## Model routing and delegation
 
 Keep the topology adaptive: L0 root only; L1 one useful worker or specialist; L2 independent workstreams; L3 staged coordination for material complexity or risk. A topology level describes workstreams, not a required number of Codex subagents. Zero children is valid.

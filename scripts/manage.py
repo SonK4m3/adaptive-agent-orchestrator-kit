@@ -125,7 +125,7 @@ def managed_path(rel_text: str) -> Path:
     # Old receipts and backups must remain readable for uninstall/restore.
     allowed.add("skills/astra-orchestrator")
     allowed.update({'scripts/deepseek_worker.py', 'scripts/deepseek_jobs.py',
-                    'scripts/deepseek_mcp.py', 'scripts/deepseek_mcp_http.py', 'scripts/process_guard.py',
+                    'scripts/deepseek_mcp.py', 'scripts/deepseek_service.py', 'scripts/agent_usage.py', 'scripts/deepseek_mcp_http.py', 'scripts/process_guard.py',
                     'mcp_apps/deepseek_dashboard.html', 'requirements-mcp-http.txt'})
     normalized = rel.as_posix()
     role = re.fullmatch(r'agents/ao_[A-Za-z0-9_]+\.toml', normalized)
@@ -149,6 +149,8 @@ def components(args: argparse.Namespace) -> list[tuple[Path, Path]]:
         role_paths = [p for p in role_paths if p.stem == role_filter]
         if not role_paths:
             raise RuntimeError(f"Unknown role for profile {profile['name']}: {role_filter}")
+    if args.parts in ("all", "skills") or any(p.stem == "ao_deepseek_worker" for p in role_paths):
+        result.append((ROOT / "scripts/agent_usage.py", Path("scripts/agent_usage.py")))
     if args.parts in ("all", "skills"):
         names = SKILLS if args.skill == "both" else (args.skill,)
         result.extend((ROOT / "skills" / name, Path("skills") / name) for name in names)
@@ -158,6 +160,7 @@ def components(args: argparse.Namespace) -> list[tuple[Path, Path]]:
             result.append((ROOT / "scripts/deepseek_worker.py", Path("scripts/deepseek_worker.py")))
             result.append((ROOT / "scripts/deepseek_jobs.py", Path("scripts/deepseek_jobs.py")))
             result.append((ROOT / "scripts/deepseek_mcp.py", Path("scripts/deepseek_mcp.py")))
+            result.append((ROOT / "scripts/deepseek_service.py", Path("scripts/deepseek_service.py")))
             result.append((ROOT / "scripts/deepseek_mcp_http.py", Path("scripts/deepseek_mcp_http.py")))
             result.append((ROOT / "scripts/process_guard.py", Path("scripts/process_guard.py")))
             result.append((ROOT / "mcp_apps/deepseek_dashboard.html", Path("mcp_apps/deepseek_dashboard.html")))
