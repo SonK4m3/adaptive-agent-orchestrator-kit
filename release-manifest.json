@@ -82,7 +82,7 @@
     "scripts/build_release.py": "2c17463f63746d735e670d7bb50537fa9145860ddfb41fa8c0086bf09c02ebf3",
     "scripts/claude_runtime.py": "4a5ca58a911e7dcf83b624d570008895ece4da667a24ce1271811851116aedc2",
     "scripts/deepseek_jobs.py": "f115840b788dba479f90df3d01dbc34d59eec6fd4402f95af9f11fec5a2872eb",
-    "scripts/deepseek_mcp.py": "b6a2980f7fd34bd6692954bd01f627fce1865e396760b6a5ff884b324bbd8d74",
+    "scripts/deepseek_mcp.py": "300955eb33986cee14a771441ffb2bcb20f33db66b7caf486b3b9b385a3f52bd",
     "scripts/deepseek_mcp_http.py": "ee5b4fd76a81e07d38cb7cfd4bb85ad19f8b46bee211b4ef0255e1a79d68951d",
     "scripts/deepseek_service.py": "1ee3518ac358c651787f59b5bec14b69980f7124b47e3ebc2fc277d9c8ce6c97",
     "scripts/deepseek_worker.py": "60cc4fe5c621bc7e4f1ce40739660d4d4294aa00359e8a2037f678d1e24c01ef",

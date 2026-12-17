@@ -905,10 +905,13 @@ def handle_rpc(manager: JobManager, message: dict) -> dict | None:
     if method == "initialize":
         requested_version = params.get("protocolVersion")
         supported_versions = {"2024-11-05", "2025-03-26", "2025-06-18"}
-        if requested_version not in supported_versions:
-            return _rpc_error(request_id, -32602, "unsupported MCP protocol version")
+        if not isinstance(requested_version, str) or not requested_version:
+            return _rpc_error(request_id, -32602, "missing MCP protocol version")
+        # MCP version negotiation: answer with the newest version we support
+        # when the client asks for a newer one; the client then decides.
+        negotiated_version = requested_version if requested_version in supported_versions else max(supported_versions)
         return {"jsonrpc": "2.0", "id": request_id,
-                "result": {"protocolVersion": requested_version, "capabilities": {"tools": {"listChanged": False}},
+                "result": {"protocolVersion": negotiated_version, "capabilities": {"tools": {"listChanged": False}},
                            "serverInfo": {"name": "adaptive-agent-orchestrator-deepseek", "version": "1"}}}
     if method == "ping":
         return {"jsonrpc": "2.0", "id": request_id, "result": {}}
