@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Safe, standard-library-only installer for the Codex orchestrator kit."""
+"""Safe, standard-library-only installer for the orchestrator kit (Codex or Claude Code runtime)."""
 from __future__ import annotations
 
 import argparse
@@ -14,6 +14,7 @@ import tempfile
 import tomllib
 import re
 from package_layout import distribution_files
+import claude_runtime
 from datetime import datetime, timezone
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -22,6 +23,8 @@ STATE_DIR = ".adaptive-agent-orchestrator"
 RUNTIME_SKILL = "adaptive-agent-orchestrator"
 SKILLS = (RUNTIME_SKILL, "adaptive-orchestrator-setup")
 PROFILES = ("adaptive", "adaptive-max-2-subagents")
+RUNTIMES = ("codex", "claude")
+CLAUDE_MAPPING = "profiles/claude/claude.toml"
 
 
 def profile_data(name: str) -> dict:
@@ -87,11 +90,14 @@ def tree_hash(path: Path) -> str:
     return h.hexdigest()
 
 
-def codex_home(arg: str | None) -> Path:
-    raw = arg or os.environ.get("CODEX_HOME") or str(Path.home() / ".codex")
-    target = Path(raw).expanduser().absolute()
+def codex_home(arg: str | None, runtime: str = "codex") -> Path:
+    if runtime == "claude":
+        target, label = claude_runtime.claude_home(arg), "CLAUDE_CONFIG_DIR"
+    else:
+        raw = arg or os.environ.get("CODEX_HOME") or str(Path.home() / ".codex")
+        target, label = Path(raw).expanduser().absolute(), "CODEX_HOME"
     if target == Path(target.anchor):
-        raise RuntimeError("CODEX_HOME cannot be a filesystem root")
+        raise RuntimeError(f"{label} cannot be a filesystem root")
     cursor = target
     while cursor != Path(cursor.anchor):
         if cursor.exists() or cursor.is_symlink():
@@ -128,7 +134,7 @@ def managed_path(rel_text: str) -> Path:
                     'scripts/deepseek_mcp.py', 'scripts/deepseek_service.py', 'scripts/agent_usage.py', 'scripts/deepseek_mcp_http.py', 'scripts/process_guard.py',
                     'mcp_apps/deepseek_dashboard.html', 'requirements-mcp-http.txt'})
     normalized = rel.as_posix()
-    role = re.fullmatch(r'agents/ao_[A-Za-z0-9_]+\.toml', normalized)
+    role = re.fullmatch(r'agents/ao_[A-Za-z0-9_]+\.(toml|md)', normalized)
     if rel.is_absolute() or '..' in rel.parts or (normalized not in allowed and not role):
         raise RuntimeError(f'Unsafe managed component: {rel_text}')
     return rel
@@ -138,7 +144,11 @@ def stamp() -> str:
     return datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
 
 
-def components(args: argparse.Namespace) -> list[tuple[Path, Path]]:
+def target_home(args: argparse.Namespace) -> Path:
+    return codex_home(args.target, getattr(args, "runtime", "codex"))
+
+
+def components(args: argparse.Namespace, gen_dir: Path | None = None) -> list[tuple[Path, Path]]:
     result: list[tuple[Path, Path]] = []
     profile = profile_data(getattr(args, "profile", "adaptive"))
     role_filter = getattr(args, "role", None)
@@ -149,13 +159,23 @@ def components(args: argparse.Namespace) -> list[tuple[Path, Path]]:
         role_paths = [p for p in role_paths if p.stem == role_filter]
         if not role_paths:
             raise RuntimeError(f"Unknown role for profile {profile['name']}: {role_filter}")
+    is_claude = getattr(args, "runtime", "codex") == "claude"
+    if is_claude:
+        if getattr(args, "with_profile_config", False):
+            raise RuntimeError("--with-profile-config is Codex-only; Claude Code has no named runtime presets")
+        if gen_dir is None:
+            raise RuntimeError("Claude runtime needs a staging directory for generated agents")
+        mapping = claude_runtime.load_mapping(ROOT / CLAUDE_MAPPING)
+        role_sources = claude_runtime.render_roles(role_paths, mapping, gen_dir)
+    else:
+        role_sources = role_paths
     if args.parts in ("all", "skills") or any(p.stem == "ao_deepseek_worker" for p in role_paths):
         result.append((ROOT / "scripts/agent_usage.py", Path("scripts/agent_usage.py")))
     if args.parts in ("all", "skills"):
         names = SKILLS if args.skill == "both" else (args.skill,)
         result.extend((ROOT / "skills" / name, Path("skills") / name) for name in names)
     if args.parts in ("all", "roles"):
-        result.extend((p, Path("agents") / p.name) for p in role_paths)
+        result.extend((p, Path("agents") / p.name) for p in role_sources)
         if any(p.stem == "ao_deepseek_worker" for p in role_paths):
             result.append((ROOT / "scripts/deepseek_worker.py", Path("scripts/deepseek_worker.py")))
             result.append((ROOT / "scripts/deepseek_jobs.py", Path("scripts/deepseek_jobs.py")))
@@ -193,9 +213,14 @@ def write_json(path: Path, value: dict) -> None:
 
 
 def install(args: argparse.Namespace) -> None:
+    with tempfile.TemporaryDirectory(prefix="ao-claude-gen-") as gen:
+        _install(args, Path(gen))
+
+
+def _install(args: argparse.Namespace, gen_dir: Path) -> None:
     validate_release()
-    items = components(args)
-    target = codex_home(args.target)
+    items = components(args, gen_dir)
+    target = target_home(args)
     target.mkdir(parents=True, exist_ok=True)
     if not items or len(list((ROOT / profile_data(getattr(args, "profile", "adaptive"))["roles"]).glob("ao_*.toml"))) != 9:
         raise RuntimeError("Expected two bundled skills and exactly nine ao_*.toml roles")
@@ -274,7 +299,7 @@ def install(args: argparse.Namespace) -> None:
 
 def doctor(args: argparse.Namespace) -> None:
     validate_release()
-    target = codex_home(args.target)
+    target = target_home(args)
     state = load_state(target)
     problems: list[str] = []
     for rel, expected in state["components"].items():
@@ -288,7 +313,8 @@ def doctor(args: argparse.Namespace) -> None:
         print("Install check failed:\n- " + "\n- ".join(problems))
         raise SystemExit(1)
     print(f"Package integrity OK; {len(state['components'])} recorded components OK at {target}")
-    print("Codex runtime discovery/model execution is not tested by this offline check.")
+    runtime_name = "Claude Code" if getattr(args, "runtime", "codex") == "claude" else "Codex"
+    print(f"{runtime_name} runtime discovery/model execution is not tested by this offline check.")
 
 
 def restore_copy(saved: Path, dest: Path) -> None:
@@ -300,7 +326,7 @@ def restore_copy(saved: Path, dest: Path) -> None:
 
 
 def uninstall(args: argparse.Namespace) -> None:
-    target = codex_home(args.target)
+    target = target_home(args)
     state = load_state(target)
     managed_before = dict(state["components"])
     if not managed_before:
@@ -339,11 +365,12 @@ def uninstall(args: argparse.Namespace) -> None:
             restore_copy(backup_root / rel, p)
         raise
     print(f"Removed managed components. Recoverable backup: {backup_root}")
-    print("Codex config.toml and unrelated skills/agents were left untouched.")
+    other = "Claude Code settings" if getattr(args, "runtime", "codex") == "claude" else "Codex config.toml"
+    print(f"{other} and unrelated skills/agents were left untouched.")
 
 
 def restore(args: argparse.Namespace) -> None:
-    target = codex_home(args.target)
+    target = target_home(args)
     backup_id = args.backup_id
     if not backup_id or Path(backup_id).name != backup_id or backup_id in (".", ".."):
         raise RuntimeError("Invalid backup ID")
@@ -439,7 +466,8 @@ def parser() -> argparse.ArgumentParser:
     sub = p.add_subparsers(dest="command", required=True)
     for name in ("install", "doctor", "uninstall", "restore"):
         q = sub.add_parser(name)
-        q.add_argument("--target", help="CODEX_HOME directory (defaults to CODEX_HOME or ~/.codex)")
+        q.add_argument("--runtime", choices=RUNTIMES, default="codex", help="Target runtime: codex (default) or claude (Claude Code)")
+        q.add_argument("--target", help="Runtime home (codex: CODEX_HOME or ~/.codex; claude: CLAUDE_CONFIG_DIR or ~/.claude)")
         if name == "install":
             q.add_argument("--profile", choices=PROFILES, default="adaptive")
             q.add_argument("--with-profile-config", action="store_true", help="Install a separate named runtime preset; activate with codex -p NAME in a new session")

@@ -28,6 +28,8 @@ Diagram chỉ mô tả pattern, không phải workflow engine thực thi đượ
 
 ## Cài đặt
 
+**Claude Code:** cùng bộ kit này cài vào `~/.claude` bằng `python scripts/setup.py --runtime claude`. Xem [hướng dẫn Claude Code](guides/CLAUDE-CODE.md) (bằng tiếng Anh). Các bước bên dưới mặc định dành cho Codex.
+
 ### Setup project-local bằng AI
 
 Dùng `adaptive-orchestrator-setup` chỉ cho cài đặt/cập nhật kit, không dùng cho task lập trình.

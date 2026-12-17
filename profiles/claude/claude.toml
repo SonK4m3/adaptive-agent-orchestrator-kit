@@ -1,0 +1,37 @@
+# Claude Code runtime mapping. Codex role TOMLs stay the single source of truth;
+# scripts/claude_runtime.py renders them into ~/.claude/agents/ao_*.md subagents.
+# Edit this file (not the generated agents) to change models, tools or effort.
+schema = 1
+name = "claude"
+description = "Render the nine ao_* roles as Claude Code subagents."
+
+# Codex model pin -> Claude Code model alias (opus | sonnet | haiku | inherit).
+# Initial settings, not a measured ranking; validate availability on your account.
+[models]
+"gpt-6-astra" = "opus"
+"gpt-6.1-sol" = "sonnet"
+"gpt-6-luna" = "sonnet"
+
+# Codex sandbox_mode -> Claude tool allowlist. Claude has no OS sandbox for these
+# tools, so read-only is a tool restriction plus the role's prompt contract.
+[tools]
+"read-only" = ["Read", "Grep", "Glob"]
+"workspace-write" = ["Read", "Grep", "Glob", "Edit", "Write", "Bash"]
+
+# Per-role adjustments. `extra_tools` extends the sandbox allowlist;
+# `inherit_tools = true` omits the allowlist so MCP tools (deepseek-async) stay usable.
+[roles.ao_explorer]
+extra_tools = ["Bash"]
+note = "Use Bash only for read-only inspection (git log/show/diff, listing, grep). Never modify files or state."
+
+[roles.ao_reviewer]
+extra_tools = ["Bash"]
+note = "Use Bash only for read-only inspection (git diff/log/show) and running existing checks. Never edit files."
+
+[roles.ao_researcher]
+extra_tools = ["WebFetch", "WebSearch"]
+note = "Prefer primary sources and report the date and version of every fact."
+
+[roles.ao_deepseek_worker]
+inherit_tools = true
+note = "Reach DeepSeek only through the deepseek-async MCP tools or the deepseek_worker.py wrapper; do not use other tools to do the delegated work yourself."

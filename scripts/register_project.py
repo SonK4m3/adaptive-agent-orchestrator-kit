@@ -27,10 +27,10 @@ def plain_chain(path: Path) -> None:
         cursor = cursor.parent
 
 
-def routing_block(home: Path, skill: str, project: Path | None = None) -> str:
+def routing_block(home: Path, skill: str, project: Path | None = None, runtime: str = "codex") -> str:
     if skill != RUNTIME_SKILL:
         raise RuntimeError("Only adaptive-agent-orchestrator handles coding tasks")
-    source = (project / ".agents" if project else home) / "skills" / skill / "SKILL.md"
+    source = (project / (".claude" if runtime == "claude" else ".agents") if project else home) / "skills" / skill / "SKILL.md"
     plain_chain(source)
     if not source.is_file():
         raise RuntimeError(f"Selected installed skill is missing: {skill}")
@@ -54,17 +54,18 @@ def decode_existing(raw: bytes) -> tuple[str, str]:
     return text, "utf-8"
 
 
-def register_project(project: Path, home: Path, skill: str = RUNTIME_SKILL, *, project_skills: bool = False) -> dict:
+def register_project(project: Path, home: Path, skill: str = RUNTIME_SKILL, *, project_skills: bool = False, runtime: str = "codex") -> dict:
     project = project.expanduser().absolute()
     plain_chain(project)
     if project == Path(project.anchor) or not project.is_dir():
         raise RuntimeError("Project must be an existing directory, not a filesystem root")
-    path = project / "AGENTS.md"
+    doc = "CLAUDE.md" if runtime == "claude" else "AGENTS.md"
+    path = project / doc
     plain_chain(path)
     if path.exists() and not path.is_file():
-        raise RuntimeError("AGENTS.md is not a regular file")
-    block = routing_block(home, skill, project if project_skills else None)
-    lock = project / ".AGENTS.md.orchestrator.lock"
+        raise RuntimeError(f"{doc} is not a regular file")
+    block = routing_block(home, skill, project if project_skills else None, runtime)
+    lock = project / f".{doc}.orchestrator.lock"
     # Exclusive cooperating-installer lock; a stale lock must be inspected.
     try:
         descriptor = os.open(lock, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600)
@@ -88,7 +89,7 @@ def register_project(project: Path, home: Path, skill: str = RUNTIME_SKILL, *, p
         # Avoid clobbering a file created/edited since the read. Never open in 'w'.
         with path.open("ab" if path.exists() else "xb") as stream:
             if path.read_bytes() != original:
-                raise RuntimeError("AGENTS.md changed during registration; retry after inspection")
+                raise RuntimeError(f"{doc} changed during registration; retry after inspection")
             stream.write(suffix)
             stream.flush()
             os.fsync(stream.fileno())
@@ -106,10 +107,11 @@ def main(argv=None) -> int:
     location.add_argument("--target", help="Installed Codex home (same as manage.py --target)")
     location.add_argument("--project-skills", action="store_true", help="Link project .agents/skills with portable relative paths; do not use Codex home")
     parser.add_argument("--skill", choices=(RUNTIME_SKILL,), default=RUNTIME_SKILL)
+    parser.add_argument("--runtime", choices=("codex", "claude"), default="codex", help="claude appends to CLAUDE.md and links .claude/skills")
     args = parser.parse_args(argv)
     try:
-        home = args.project.absolute() / ".codex" if args.project_skills else codex_home(args.target)
-        result = register_project(args.project, home, args.skill, project_skills=args.project_skills)
+        home = args.project.absolute() / (".claude" if args.runtime == "claude" else ".codex") if args.project_skills else codex_home(args.target, args.runtime)
+        result = register_project(args.project, home, args.skill, project_skills=args.project_skills, runtime=args.runtime)
         print(f"Routing {result['status']}: {result['path']} (existing content preserved)")
         return 0
     except (OSError, UnicodeError, RuntimeError) as exc:

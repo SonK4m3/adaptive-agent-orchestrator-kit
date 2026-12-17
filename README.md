@@ -81,6 +81,8 @@ The skill also includes separate diagrams for common cases, such as tracing comp
 
 ## Install
 
+**Claude Code:** the same kit installs into `~/.claude` with `python scripts/setup.py --runtime claude`. See the [Claude Code guide](guides/CLAUDE-CODE.md). The Codex instructions below remain the default.
+
 ### AI-guided project-local setup
 
 For all projects, ask `$adaptive-orchestrator-setup Install user-wide and register DeepSeek Async MCP globally. Preview first.` See [global setup](guides/INSTALLATION.md#global-async-mcp).
@@ -309,6 +311,7 @@ For team measurement before/during/after tasks, the standalone `task-retro-surve
 
 - [Vietnamese README](README.vi.md)
 - [Installation details](guides/INSTALLATION.md)
+- [Claude Code runtime](guides/CLAUDE-CODE.md)
 - [Patterns and diagrams](skills/adaptive-agent-orchestrator/references/patterns.md)
 - [Roles and assignment boundaries](skills/adaptive-agent-orchestrator/references/roles.md)
 - [Model and deadline policy](skills/adaptive-agent-orchestrator/references/model-deadline.md)

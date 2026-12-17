@@ -5,6 +5,8 @@ description: "Hybrid coding orchestration: default to DeepSeek-first delegation 
 
 # Adaptive coding orchestration — v3 routing policy
 
+When the active runtime is Claude Code, read [Claude Code runtime adapter](references/claude-runtime.md) first; it maps the Codex-specific spawn, role, path and usage wording used below.
+
 ## Local usage snapshots
 
 At the start of an orchestrated coding turn run `python <scripts>/agent_usage.py start`

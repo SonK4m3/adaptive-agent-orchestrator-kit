@@ -3,6 +3,7 @@ from pathlib import Path
 import re
 import tomllib
 from package_layout import distribution_files
+import claude_runtime
 
 
 def validate_frontmatter(path):
@@ -84,4 +85,8 @@ for path in roles:
     assert role['model'] and role['model_reasoning_effort']
     assert role['sandbox_mode'] in ('read-only', 'workspace-write')
     assert role['developer_instructions'].strip()
+claude_mapping = claude_runtime.load_mapping(root / 'profiles/claude/claude.toml')
+for path in roles:
+    assert claude_runtime.render_agent(path, claude_mapping).startswith('---\nname: ' + path.stem + '\n'), path
+assert (runtime / 'references/claude-runtime.md').is_file() and (root / 'guides/CLAUDE-CODE.md').is_file()
 print('PASS: runtime and setup skills, 11 routing diagrams, 9 parsed role TOMLs')
