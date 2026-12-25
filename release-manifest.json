@@ -1,6 +1,6 @@
 {
   "schema": 1,
-  "version": "2.2.0",
+  "version": "2.2.1",
   "files": {
     "AGENTS.md": "774f426705cecd9023f3dbf5812a4cd0fb558fdf6890f928f50c23a22de30dfd",
     "ATTRIBUTION.md": "bfb2f8282a86d624b9edd2da7ec8f3ad58438f144794cf9d6d9ec5bde2d645be",
@@ -83,7 +83,7 @@
     "scripts/build_release.py": "d4957a8b49150b19f9447391ea6b3f33c868323612ac87b08cc2b1a88ff94869",
     "scripts/claude_runtime.py": "8a622757843cdc5536c5e0caefb9df07957c33d4be170941b8f28c561323790a",
     "scripts/deepseek_jobs.py": "f115840b788dba479f90df3d01dbc34d59eec6fd4402f95af9f11fec5a2872eb",
-    "scripts/deepseek_mcp.py": "b55ae1ffb360ba7a0885662a980f8abea692767cd03dbe5c8905120748bb88ed",
+    "scripts/deepseek_mcp.py": "b4cec61918336669fe6b1c5734e86159e891c147fb08459bdb297dc97c7bfaa2",
     "scripts/deepseek_mcp_http.py": "ee5b4fd76a81e07d38cb7cfd4bb85ad19f8b46bee211b4ef0255e1a79d68951d",
     "scripts/deepseek_service.py": "1ee3518ac358c651787f59b5bec14b69980f7124b47e3ebc2fc277d9c8ce6c97",
     "scripts/deepseek_worker.py": "a29072839ff1f107dad09108b55da42d8c338d2bfbaf2a64f986edc1aaa50eb7",
@@ -141,7 +141,7 @@
     "tests/test_release.py": "3ab364136dfceaeab7ea8b1aee0d4d2a89d06c43f247d2063eb38506359644b5",
     "tests/test_routing_policy.py": "c50351350c6ee64292fb95d2229fc41ea0ea707020721f971362f9635622999c",
     "tests/test_run_orchestration.py": "6cdf731dd278d9768c9edefecc43588ba127c1de25346d39c155dad1df132338",
-    "tests/test_runtime_preflight.py": "7218d210c6fa77377b1e60c9efc08f81b949a352c6841ccadaaab4958feaee99",
+    "tests/test_runtime_preflight.py": "78b81482a0bd86e7a2c4e91fd0e1994f91a8b089cd85e4f4deded3f3ccf7107d",
     "tests/test_setup.py": "eb63c047ff6727507c41d74386415e09f094735ecc408cbaa9c858a9cbe53b75",
     "tests/test_update.py": "7a80cfc4baa2c7ab5116b58dcb3bdbfe09068e99d76e61651230190996361230",
     "tests/test_validate_package.py": "46fcd7eff26c723134d81ece66423e0ff9f948a613865cb50d6167d771174272",
@@ -149,6 +149,6 @@
     "update.sh": "dfffcc1e483b61c73b3e22f7985f8147c0fe9e09b51948f4bd2d631596f65e52",
     "UPSTREAM-LICENSE.txt": "cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30",
     "VALIDATION.md": "555e737e796713e36d41f74f9d6156ffd4c768ee9a6cde844f2eedf89165e0a8",
-    "VERSION": "c4a2383a03bdb6739d16a0e24058e4b9c7da4e63d203e0be2f448868cc03c530"
+    "VERSION": "fe650098093fad42070e8a2cacfb216a6c416af57bd26dd6ff479fef69f8bc71"
   }
 }

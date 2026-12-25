@@ -464,6 +464,8 @@ class JobManager:
                 try:
                     proc.stdin.write(task.encode("utf-8"))
                     proc.stdin.close()
+                    # POSIX communicate() flushes any attached stdin, even after EOF.
+                    proc.stdin = None
                 except (BrokenPipeError, OSError) as exc:
                     guard.close()
                     proc.wait(timeout=5)
