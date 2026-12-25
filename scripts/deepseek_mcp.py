@@ -375,7 +375,7 @@ class JobManager:
                     or type(max_attempts) is not int or not 2 <= max_attempts <= 12
                     or not isinstance(checkpoint_id, str) or not LABEL_RE.fullmatch(checkpoint_id)):
                 raise BridgeError("start requires total_seconds 601..3600, max_attempts 2..12 and checkpoint_id")
-        source = Path(workspace or self.workspace_root).expanduser().resolve(strict=True)
+        source = (self.workspace_root / Path(workspace or ".").expanduser()).resolve(strict=True)
         if source != self.workspace_root:
             raise BridgeError("workspace must match the configured project")
         if not source.is_dir():
@@ -535,7 +535,8 @@ class JobManager:
                 missing_session = not observed and report.get("status") != "timeout"
                 if not wrapper_timed_out and (missing_session or (observed and active.expected_session and observed != active.expected_session)
                         or report.get("final_session_id") not in (None, observed)
-                        or report.get("protocol_errors") or report.get("job_failed")
+                        or report.get("protocol_errors")
+                        or (report.get("job_failed") and report.get("status") != "failed")
                         or (report.get("status") == "completed" and
                             (active.proc.returncode != 0 or report.get("final_reason") != "completed"))):
                     report.update(status="failed", failure_layer="protocol", answer=None)
@@ -746,7 +747,7 @@ class PersistentManager(JobManager):
             if workspace is not None and Path(workspace).expanduser().resolve(strict=True) != self.workspace_root:
                 raise BridgeError("workspace must match the configured project")
             return submit(self.store.root, self.workspace_root, request, self.max_concurrent)
-        cmd = [sys.executable, str(Path(__file__).resolve()), "--supervise",
+        cmd = [sys.executable, str(Path(__file__).resolve()), "--supervise", str(self.workspace_root),
                "--job-root", str(self.store.root), "--worker-script", str(self.worker_script),
                "--max-concurrent", str(self.max_concurrent)]
         flags = {}
@@ -754,7 +755,10 @@ class PersistentManager(JobManager):
             flags["creationflags"] = subprocess.DETACHED_PROCESS | subprocess.CREATE_NEW_PROCESS_GROUP
         else:
             flags["start_new_session"] = True
-        proc = subprocess.Popen(cmd, cwd=self.workspace_root, stdin=subprocess.PIPE,
+        # A Windows venv launcher also retains its initial directory until exit.
+        # Pin the source above and keep both supervisor processes outside it.
+        launch_dir = Path(sys.executable).parent if os.name == "nt" else self.workspace_root
+        proc = subprocess.Popen(cmd, cwd=launch_dir, stdin=subprocess.PIPE,
                                 stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
                                 env=child_environment(os.environ, permission_mode), **flags)
         # Do not wait for process exit. The only reply is an admission receipt.
@@ -777,8 +781,7 @@ class PersistentManager(JobManager):
         if not ready.wait(30) or not reply:
             raise BridgeError("admission uncertain; list jobs before retrying")
         if "error" in reply[0]:
-            # A rejected supervisor owns no work. Release its Windows cwd
-            # before returning control to a caller that may remove it.
+            # A rejected supervisor owns no work. Reap it before returning.
             try:
                 proc.wait(timeout=3)
             except subprocess.TimeoutExpired:
@@ -822,12 +825,14 @@ class PersistentManager(JobManager):
 
 def supervise(args) -> int:
     """Run exactly one bounded attempt, independent of the transport lifetime."""
-    manager = JobManager(JobStore(args.job_root), args.worker_script, args.max_concurrent)
+    manager = JobManager(JobStore(args.job_root), args.worker_script, args.max_concurrent,
+                         workspace_root=args.supervise)
     try:
         request = json.loads(sys.stdin.buffer.read(MAX_RPC_LINE_BYTES + 1))
     except ValueError:
         print(json.dumps({"error": "invalid supervisor request"}), flush=True)
         return 1
+
     return run_attempt(manager, request, lambda result: print(json.dumps(result), flush=True))
 
 
@@ -963,7 +968,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--max-concurrent", type=int, default=MAX_CONCURRENT)
     parser.add_argument("--independent-service", action="store_true",
                         help="Use the installed per-user Windows worker service for admissions")
-    parser.add_argument("--supervise", action="store_true", help=argparse.SUPPRESS)
+    parser.add_argument("--supervise", nargs="?", type=Path, const=Path("."), help=argparse.SUPPRESS)
     args = parser.parse_args(argv)
     try:
         if args.supervise:

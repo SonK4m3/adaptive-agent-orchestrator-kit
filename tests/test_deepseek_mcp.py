@@ -24,6 +24,10 @@ sid = "session-fake"
 if "--session-id" in args:
     sid = args[args.index("--session-id") + 1]
 task = sys.stdin.read()
+if task == "no-key":
+    print(json.dumps({"status":"failed","failure_layer":"dsh","session_id":sid,
+                      "final_reason":"missing_credential","job_failed":True,"cleanup_errors":[]}))
+    sys.exit(1)
 if task == "silent":
     print(json.dumps({"status":"timeout","failure_layer":"wrapper","cleanup_errors":[]}))
     sys.exit()
@@ -105,6 +109,18 @@ class DeepSeekMcpTests(unittest.TestCase):
         self.addCleanup(reloaded.close)
         self.assertEqual(reloaded.status(task_id)["status"], "completed")
         self.assertEqual(reloaded.result(task_id)["session_id"], "session-fake")
+
+    def test_auth_failure_keeps_dsh_cause(self):
+        task_id = self.budgeted(first="no-key")
+        result = self.manager.result(task_id)
+        self.assertEqual(result["status"], "failed")
+        self.assertEqual(result["failure_layer"], "dsh")
+        self.assertEqual(result["final_reason"], "missing_credential")
+        self.assertFalse(result.get("answer"))
+        with self.assertRaises(BridgeError):
+            self.manager.call("deepseek_task_followup", dict(task_id=task_id, task="retry",
+                              checkpoint_id="cp2", expected_attempt=1, partial_reviewed=True))
+        self.assertEqual(self.manager.status(task_id)["attempt"], 1)
 
     def test_direct_excluded_paths_are_rejected(self):
         with self.assertRaisesRegex(BridgeError, "excluded or sensitive"):
@@ -229,12 +245,18 @@ class DeepSeekMcpTests(unittest.TestCase):
             return PersistentManager(JobStore(self.root), self.worker, max_concurrent=1,
                                      workspace_root=self.source)
         client = connect()
-        task_id = client.start(task="sleep", input_paths=["src"])["task_id"]
+        task_id = client.start(task="sleep", input_paths=["src"], workspace=".")["task_id"]
         client.close()
         peer = connect()
         try:
             state = peer.wait(task_id, 1)
             self.assertEqual(state["status"], "running")
+            if sys.platform == "win32":
+                # A live supervisor (including a venv launcher) must not lock the
+                # original checkout after the worker has received its snapshot.
+                moved = self.source.with_name("renamed-source")
+                self.source.rename(moved)
+                moved.rename(self.source)
             self.assertIsNotNone(state["heartbeat_age_seconds"])
             with self.assertRaisesRegex(BridgeError, "concurrency limit"):
                 peer.start(task="duplicate", input_paths=["src"])

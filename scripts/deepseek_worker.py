@@ -193,7 +193,10 @@ def read_result(stdout: bytes) -> dict:
             valid_reason = reason_data is None or (
                 isinstance(reason_data, (str, dict)) and isinstance(reason, str)
                 and re.fullmatch(r"[A-Za-z0-9_.:-]{1,80}", reason))
-            if (final_seen or candidate is None or not valid_reason
+            # DSH can finish with an error and no answer, e.g. missing credentials.
+            # Keep only the allowlisted category, never the provider's error text.
+            error = reason_data.get("error") if isinstance(reason_data, dict) else None
+            if (final_seen or (candidate is None and reason != "error") or not valid_reason
                     or (final_sid is not None and (not isinstance(final_sid, str)
                         or not re.fullmatch(r"[A-Za-z0-9_.:-]{1,128}", final_sid)))):
                 errors += 1
@@ -201,6 +204,10 @@ def read_result(stdout: bytes) -> dict:
                 final_seen = True
                 answer = candidate
                 final_reason = reason
+                if reason == "error":
+                    job_failed = True
+                    if isinstance(error, dict) and error.get("code") == "MISSING_CREDENTIAL":
+                        final_reason = "missing_credential"
                 final_session_id = final_sid
         elif kind == "error":
             job_failed = True
@@ -361,12 +368,15 @@ def main(argv: list[str] | None = None) -> int:
     environment = child_environment(os.environ, args.permission_mode)
     command: list[str] = [executable, "--profile", "headless"]
     overlay = None
-    if args.context_mode == "lean":
-        # Never accept user-supplied patch contents or paths.
-        overlay = tempfile.TemporaryDirectory(prefix="ao-lean-", ignore_cleanup_errors=True)
-        patch = Path(overlay.name) / "catalog.yml"
-        patch.write_text("- id: skill-filesystem\n  disabled: true\n"
-                         "- id: upstream-skills\n  disabled: true\n", encoding="ascii")
+    if args.session_id is None:
+        # Only set the new-session model. Leave credentials and resumed sessions alone.
+        content = "- id: agent-default-model\n  config:\n    provider: deepseek-official\n    model: deepseek-flash\n"
+        if args.context_mode == "lean":
+            content += ("- id: skill-filesystem\n  disabled: true\n"
+                        "- id: upstream-skills\n  disabled: true\n")
+        overlay = tempfile.TemporaryDirectory(prefix="ao-dsh-", ignore_cleanup_errors=True)
+        patch = Path(overlay.name) / "worker.yml"
+        patch.write_text(content, encoding="ascii")
         command.extend(["--patch", str(patch)])
     if args.session_id is not None:
         command.extend(["--session-id", args.session_id])
@@ -436,7 +446,8 @@ def main(argv: list[str] | None = None) -> int:
         try:
             from agent_usage import dsh_usage
             report["usage"] = dsh_usage(parsed["session_id"], Path.cwd(), usage_start,
-                                        time.time_ns() // 1_000_000)
+                                        time.time_ns() // 1_000_000,
+                                        allow_partial=reason == "timeout" and not cleanup_errors)
         except ImportError:
             report["usage"] = None
         if success:

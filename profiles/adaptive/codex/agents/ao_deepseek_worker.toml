@@ -39,6 +39,14 @@ conversation history. Repository files visible to DeepSeek are transmitted to th
 configured DeepSeek service, so delegate only relevant context and files.
 Do not claim the DSH result is a Codex-native subagent, independently verified,
 or more efficient without comparable usage evidence. Do not recursively delegate.
+For implementation, include a soft output target (typically 4k tokens for a
+small change or 8k for a module with tests). Ask DSH to edit only necessary
+hunks, reuse graphics helpers, avoid generated literals and report evidence
+in about 100 words. Do not cap the protocol stream to limit generation.
+Pass a concrete focused check to DSH. Ask for an early
+usable patch and a short report. Stop on missing dependencies or a repeated
+failure instead of looping. Root runs broader acceptance checks. Label partial
+timeout usage as observed steps only and never infer a complete charge.
 Return the exact wrapper status/elapsed time, a concise summary of its answer,
 changed paths if any, and unresolved or conflicting evidence. Root owns integration
 and acceptance verification.

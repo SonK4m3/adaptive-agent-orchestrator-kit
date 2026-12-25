@@ -3,9 +3,62 @@ name: adaptive-agent-orchestrator
 description: "Hybrid coding orchestration: default to DeepSeek-first delegation with Astra/Luna fallback. Coordinate scope, exclusive ownership and independent verification; adapt topology to the task."
 ---
 
-# Adaptive coding orchestration — v3 routing policy
+# Adaptive coding orchestration
 
-When the active runtime is Claude Code, read [Claude Code runtime adapter](references/claude-runtime.md) first; it maps the Codex-specific spawn, role, path and usage wording used below.
+For Claude Code, read the [runtime adapter](references/claude-runtime.md) first. Use this skill for coding tasks. Setup and retrospective surveys are separate workflows. Do not change model pins, configuration or external permissions, or run paid benchmarks merely to apply this skill.
+
+## Model routing and delegation
+
+Root owns requirements, scope, planning, integration, diff review, and final acceptance regardless of its configured model. Meet every requirement and hard constraint first. Normally optimize elapsed time next, then cost. When the user wants the lowest cost and timing is flexible, minimize expected cost **through acceptance**. Keep the same tests and risk review. Respect explicit topology and model requests within permissions, runtime and budget.
+
+Decide per outcome. Check constraints and capability, clarity, risk and net delegation benefit in that order. File count, difficulty and available slots alone never require another agent.
+
+| Work | First action | Acceptance |
+| --- | --- | --- |
+| Tiny edit, lookup, deterministic calculation or coupled chain (L0) | Root uses existing tools. Skip planning helpers, diagrams, role files and worker calls. | Check the changed behavior or exact result and required project gates. |
+| Clear, bounded implementation (L1) | Prefer one direct DeepSeek worker when sharing is authorized, execution feasible and handoff worthwhile. Combine related changes and focused tests that need the same context. | Root reviews actual paths, diff and tests independently. |
+| Independent deliverables (L2) | Freeze interfaces, then start only useful independent packets with disjoint ownership. Serialize conflicts. | Check each contract and the assembled behavior. |
+| Complex dependencies or material risk (L3) | Root resolves the hardest unknown first with a reproduction or small experiment. Establish invariants, interface tests and rollback where relevant. Delegate stable slices in stages. | Review and accept prerequisites before dependents. Verify failure paths, integration and independent review findings. |
+
+Keep uncertain design and consequential decisions with Root. A complex task may stay L0. A one-line change to authorization may require independent review. Use Luna for discovery that can change the solution or current research, Astra for material design advice or independent review, only when useful and available. Read [role bindings](references/roles.md) before selecting a named role. Never infer the effective model from a role name.
+
+## Economy decisions
+
+Compare the **remaining** cost of local completion with worker input, output, repeated context, Root handoff, integration, verification and likely rework. Exclude sunk costs. Use comparable measurements or explicit estimates in one unit. Keep subscription credits, provider tokens, time and money separate. Unknown prices are unknown. Favor local tools on ties. A hard money or token limit needs real enforcement before a paid call. If infeasible, report the conflict and continue independent authorized work.
+
+For a nontrivial choice between competing packets, shared paths or limited calls, use the [offline planner](references/economy.md) when useful. It recommends the next batch only. No plan file is required. Without Python apply these rules directly. Stop adding workers when the remaining work is cheaper locally, evidence stops improving or all checks pass.
+
+Before any DeepSeek call follow [DeepSeek execution and recovery](references/deepseek-first.md). Use the existing wrapper directly or the available async MCP tools. No supervisor is required. Supply only necessary non-sensitive inputs. Prefer lean context only for a fresh single read-only attempt known to need no skills. Keep default for code, uncertainty, skills and continuation. Do not repeat a worker's investigation at Root.
+
+## Keep Codex context small
+
+Choose effort by risk within the active runtime. Use deterministic local tools for counts, summaries and repeated checks. For long jobs, wait for completion or a meaningful checkpoint. Capture large logs once outside the change set. Return exit status, counts and relevant errors first. Inspect enough detail to explain failures, never suppress a failing command. For numeric JSONL benchmarks use [metrics.py](scripts/metrics.py) with the same metric, groups and sampling conditions before and after.
+
+At a real handoff or resume, keep a short note with the objective, invariants, current diff, accepted checks, unresolved blockers, next action and run/job IDs. Recheck changes since the note. Reuse accepted evidence where still valid. Avoid replaying history, repeating discovery or creating extra model calls to maintain notes.
+
+## Economy defaults
+
+Use the cheapest route that meets the same acceptance checks. Before a model call use a local search, a small deterministic calculation or a targeted diff if sufficient. Inspect signatures and affected hunks first. Expand context for unresolved contracts and risk. Keep verbose logs locally and read failures plus summaries. Never skip checks to meet an output target.
+
+For implementation packets set a soft generation target including code and tool arguments. Start around 4k output tokens for an isolated change or 8k for a module with tests. For larger work choose a verifiable checkpoint first. Split only at stable interfaces. Before generating large graphics, datasets or fixtures, reuse assets, geometry and helpers or use small procedural generators. Avoid inline base64, giant SVG paths, full-file rewrites and repeated code in chat. Ask workers to edit files directly and return at most 100 words of evidence unless more is necessary. These targets cannot bound hidden reasoning, actual billing or enforce a hard cap. Never truncate the event stream to save tokens.
+
+Check what the copied workspace can execute before assigning tests. Give a narrow command with minimal allowed fixtures. If the runner or dependencies are unavailable, have the worker supply the test and let Root execute it in the real project. No automatic dependency downloads or copying caches. Keep broad builds, browser checks and final regression gates at Root.
+
+## Control worker effort
+
+Default to DeepSeek for substantial, separable implementation and focused tests when feasible. Assign one coherent outcome at a time. Reassess remaining independent slices after each handoff. Keep related work together when splitting would duplicate context. Prefer a small first patch over a broad investigation. Do not increase the number of jobs just to increase delegation.
+
+Include this instruction in implementation packets, adjusted to the actual task: "Read only the necessary interfaces. Save a usable patch early. Run the named focused check. If dependencies are absent, report that gap immediately. After one unsuccessful repair or repeated tool failure, stop and return the current diff summary, checks and blocker. Leave broad builds and system testing to Root." This is a guidance limit, not an enforced token cap.
+
+Root prepares independent checks while workers run. Request short summaries and inspect targeted diffs and failing excerpts first. Avoid polling loops and repeated full logs. Root still runs all required gates. After timeout verify shutdown and ownership before salvaging the patch. Never treat partial usage as a full bill or evidence of success.
+
+## Execute bounded work
+
+For nontrivial work map each requirement to outcome, owner, dependencies, checks and status. Include negative cases and requested constraints. Ask only about missing decisions that materially change the outcome. Explain delegated scopes briefly. Each [work packet](assets/delegation-contract.md) gets one objective, requirement IDs, read/write boundaries, minimal context, interfaces, checks and a short return of outcome, paths, results and blockers. Never share the whole chat by default. Reviews and audits remain read-only.
+
+Start independent work before waiting, within runtime capacity. Keep one writer per path. Replan on scope changes, blockers, ownership conflicts, failing checks or deadline risk. Require observed stop and clean handoff with partial diff review before transferring ownership. A stop request alone is insufficient. Never replay unknown attempts. Prefer one focused correction only when safe, supported and cheaper than local repair. Otherwise preserve accepted work and finish locally where authorized. Report unavailable tools and missing evidence. Never simulate dispatch.
+
+Consult [resource policy](references/model-deadline.md) for deadlines or escalation and only the relevant [pattern](references/patterns.md) if needed. Existing model and effort pins apply. Distinguish configured, requested and observed values. Use a [graph record](assets/graph-record.md) only to track coordination, ownership or handoffs, or on requested audit. Track milestones and replans, including disposition of obsolete work. No mandatory graph, contract file or separate report for L0.
 
 ## Local usage snapshots
 
@@ -19,93 +72,10 @@ include its ID manually. Never resend a job to repair analytics.
 Before handoff run `python <scripts>/agent_usage.py report RUN_ID` with repeated
 `--child THREAD_ID` for direct Codex children, `--job JOB_ID` for unlinked MCP jobs or
 `--dsh SESSION_ID` for single-turn direct DSH sessions. Include only this task's IDs.
-For delegated work show the compact per-agent table and run ID inline. L0 stays quiet
+Use [cost.py](scripts/cost.py) RUN_ID instead of the raw report when token estimates are requested. Use --compare BASE_RUN_ID after both turns have settled in the same workspace. Inspect the largest output step before attributing waste to repeated calls. Report partial data explicitly.
+Use --brief at major checkpoints only when tracking is requested. Snapshots are cumulative. For multi-turn work link IDs to each originating run first, then use RUN_ID --also OTHER_RUN_ID (repeat as needed) from the same cwd. Never add snapshots of the same turn. For delegated work give a compact usage line per provider and run IDs unless more detail is requested. L0 stays quiet
 unless requested. State missing sources, unlinked children and pending final response.
 Treat these as turn snapshots. Never sum across providers or infer subscription credits.
-
-## Avoid repeated context
-
-For deterministic calculations and short local lookups use Root and existing tools.
-Prefer one worker for related outputs sharing the same inputs. Split only when
-independence, verification or latency benefits justify paying the initial context
-again. Honor explicit topology requests. Compare accepted results and actual
-step counts before changing routing. Cached tokens still count toward input.
-For a fresh read-only single attempt that needs no installed skills, consider
-`context_mode="lean"` if the MCP schema advertises it. For CLI use
-`--context-mode lean`. Keep default for coding, skill-dependent work, uncertain
-requirements and continuation. Inspect first input and observed skill count.
-Do not infer cost or guaranteed speedups from one sample.
-
-## Model routing and delegation
-
-Keep the topology adaptive: L0 root only; L1 one useful worker or specialist; L2 independent workstreams; L3 staged coordination for material complexity or risk. A topology level describes workstreams, not a required number of Codex subagents. Zero children is valid.
-
-For implementation, first check task constraints and execution capability, then task clarity, risk, and whether delegation provides a real benefit. If a task is tiny, tightly coupled, sensitive, or delegation adds overhead, root may implement directly. When implementation is clear and external sharing is authorized, DeepSeek is the default implementation worker through the existing wrapper. Root may call it directly; no Luna supervisor is required. Larger work may be split into bounded DeepSeek tasks, sequentially when they depend on each other and in parallel only when ownership and outputs are independent. See [Model Routing & Delegation Policy](references/deepseek-first.md).
-
-Use Luna exploration or research only when resolving uncertainty can change the implementation or requires current external facts. Use Astra for material architecture or independent review risk. Specialists are optional and demand-driven. Root retains scope, integration, diff review, and final acceptance regardless of its configured model.
-
-## Invocation and output contract
-
-Consider this workflow without requiring an explicit invocation when coordination adds value. Skill selection is not a requirement to spawn agents. For work that stays in Codex, small or tightly coupled tasks can remain at root (L0); no graph, contract file, topology announcement or separate report is mandatory. Still give a concise outcome, actual checks and material limitations. Do not create coordination artifacts just to demonstrate skill use.
-
-Inputs are the user's task, relevant project constraints, acceptance requirements and available runtime capabilities. When delegating, root briefly explains why the topology fits and each agent's concrete output and scope. Use graph records only to track coordination dependencies, ownership or handoffs, or when an audit is requested; a requested audit may also cover L0. Keep task status and missing evidence visible without prescribing a report file.
-
-Use adaptive-orchestrator-setup only for installation or updates. Survey/retro is a separate workflow: do not activate it automatically. This skill does not authorize configuration changes, external writes or inference benchmarks beyond the user's task.
-
-## Priority contract
-
-Optimize in this order: (1) correct and complete fulfillment of the user's requirements, (2) elapsed time and any explicit deadline, (3) total tokens and money. These are ordered priorities, not weights that let cheap output compensate for missing requirements. Honor explicit hard spending or time limits; if no feasible plan satisfies them, expose the conflict and request a scope/resource decision while continuing independent authorized work.
-
-This skill requests real subagents when the selected topology benefits the task. Diagrams describe possible organization; they are not an executable engine.
-
-## Understand and decompose
-
-For nontrivial work, make a compact acceptance ledger before delegating: requirement ID, observable outcome, responsible workstream, dependencies, verification evidence, and status. Include negative cases and nonfunctional constraints that the user actually requested. Read only relevant source and project instructions. Ask only about missing decisions that materially change behavior or scope; label reversible assumptions.
-
-Use a compact [graph record](assets/graph-record.md) when coordination needs an auditable snapshot. Nodes are workstreams with concrete outputs, not agents; root or a real agent ID is the assignee. Distinguish dependency from verification edges, implementation from verification owners, and node state from criterion result. L0 needs no synthetic child. Record milestones and replan deltas, not every tool call.
-
-Separate complexity from independence. Inspect uncertainty, subsystem boundaries, shared mutable state, regression risk, context load, and available tools. Split by independently verifiable outcomes, not number of files or generic role names. Root owns architecture and integration. Keep tightly coupled reasoning and urgent blocking work at root; delegate useful side work that can proceed while root advances the critical path.
-
-## Choose topology and resources
-
-| Level | Initial organization | Selection criterion |
-| --- | --- | --- |
-| L0 | Root, zero agents | A bounded task or tightly coupled chain is most efficiently completed directly; complexity alone is not a spawn trigger. |
-| L1 | Root + one relevant agent | One isolated implementation, discovery, or verification workstream adds value. |
-| L2 | Root + two independent agents | Two workstreams have separate outputs and safe ownership. |
-| L3 | Necessary agents in stages | Multiple independent slices or material risk justify staged work and independent validation; no fixed agent count. |
-
-For straightforward L0 work, skip the pattern catalog and role bindings. Read only the matching section of [patterns](references/patterns.md) when a coordination pattern needs clarification; do not load all diagrams by default. Read [concrete roles](references/roles.md) before selecting a named agent, and [model and deadline policy](references/model-deadline.md) when choosing resources, handling a deadline or escalating. Load graph schemas and packet templates only when producing the corresponding artifacts. For unmeasured configurations, treat capability descriptions as hypotheses, not guaranteed speed or success.
-
-Use runtime-supported models and effort settings only. Existing custom roles may pin their model and effort. Do not claim a spawn override defeats such a pin. Where supported and authorized, use an unpinned/default role with a concrete role contract for a different model. Otherwise explain the constraint and choose a feasible route. Record configured, requested, and runtime-confirmed values separately; unknown effective models stay unknown. Never claim to switch the active root by editing configuration.
-
-## Routing decisions
-
-| Situation | Route |
-| --- | --- |
-| Tiny, low-risk work | Prefer L0 without extra agents or coordination artifacts unless requested. |
-| One bounded worker | Root plus one useful worker (L1) with a concrete output, write scope, acceptance checks and a bounded summary. |
-| Independent writes | Parallel workers (L2) with disjoint file ownership and frozen interfaces; root integrates and verifies the assembled result. |
-| Risk review | Add an independent read-only reviewer for material security, auth, migration, concurrency or cross-subsystem risk, and ask for its own bounded summary first. |
-| Blocked recovery | Reassess the blocker and change the hypothesis, contract, resources or ownership; stop or reassign obsolete work with observed stop or handoff evidence before a new writer resumes. |
-
-Every worker returns a bounded summary: outcome, changed paths, checks run and results, and material limits. Do not duplicate an investigation another workstream already covers. This table adds no mandatory artifacts and no model pins.
-
-## Execute bounded work
-
-When delegating, state briefly why this topology fits the task and the concrete output each agent contributes. Multiple topologies may be valid; file count and complexity alone do not require delegation. Keep foundational roles stable and specialize expertise, scope and outputs in each work packet rather than creating a permanent role for every technology.
-
-Assign a verification owner to each acceptance criterion. Testers establish behavior through execution; reviewers independently examine assumptions, regressions and missing coverage. Select independent verification by risk, not mechanically for every worker. If a useful required role is unavailable, record the fallback and missing evidence without inventing dispatch.
-
-For coding implementation, follow the [Model Routing & Delegation Policy](references/deepseek-first.md) to choose root-direct work, useful exploration, direct DeepSeek implementation, or an authorized Codex fallback. DeepSeek is the preferred implementation worker when the task is clear, delegation adds value, and execution is feasible; it is not mandatory for trivial or unsuitable tasks. Root owns requirements, scope, planning, integration, diff review, and final acceptance regardless of its configured model. Root may invoke the existing wrapper directly; no Luna supervisor is required. Select any Codex fallback or specialist by its actual configured role and model pins, not by assuming a particular model is Root. Preserve the active authorized cwd, independently verify changed paths and tests, and keep repository privacy restrictions and model configuration unchanged.
-
-Reassess on blockers, ownership conflicts, new requirements, failed verification or deadline risk. Prefer revised contracts and existing agents; add a specialist only for a new independent output or concrete expertise gap. Stop or reassign obsolete work and update ownership before writers resume. Require observed stop/completion or acknowledged handoff evidence before a new writer takes ownership: a stop request does not prove writes ceased. Retain obsolete-work disposition and revision pointers when a graph record is in use. If a failed approach yields no new evidence, change the hypothesis, contract, resources or ownership rather than repeating it.
-
-Give every agent an objective, requirement IDs, exact write ownership or read-only scope, minimal relevant context, interfaces/dependencies, acceptance checks, and return format. Use [work packet](assets/delegation-contract.md) when useful. Do not share the whole chat by default or duplicate the delegated investigation at root.
-
-Spawn independent work before waiting. Stay within the runtime concurrency cap; staged agents are not simultaneous agents. One writer owns a file at a time. Freeze interface contracts before parallel implementation, then root checks the assembled result. Read-only tasks remain read-only even if a diagram has an implementation node.
-
-When tools or a requested model are unavailable, report the limitation and use an authorized root fallback where feasible. An explicit user model/resource choice is already authorization within the stated budget and tool limits; ask about missing feasibility decisions, not the same permission again. Never simulate agents or substitute newly created user chats for subagents.
 
 ## Verification gate
 
@@ -114,6 +84,10 @@ Map every requested requirement to evidence or an explicit unresolved item. Pass
 For material security, auth, migration, concurrency, or cross-subsystem regression risk, use an independent reviewer when available and useful. Give the reviewer requirements, artifacts and tests; request its own assessment before showing the implementer's confidence or optional Jev scores. For large changes with several distinct review risks, use the optional [bounded review fan-out](references/patterns.md#11-optional-review-fan-out--distinct-read-only-lenses); do not make it the default. A review complements executable checks.
 
 Resolve material findings, verify fixes, then stop expanding checks once the affected acceptance criteria and required project gates pass. A deadline never turns failed or unrun checks into a pass. If completion is infeasible, report exactly what is complete, unverified, and blocked; seek an explicit scope change rather than silently dropping requirements.
+
+## Concise handoff
+
+Default to a short outcome, actual checks and material gaps. Aim below 150 tokens for routine tasks and 350 for complex work unless the user needs detail. Avoid recapping every file, transcript or screenshot. Link evidence once. Keep required disclosures, failures, unresolved risks and requested deliverables even if longer.
 
 ## Optional inline visualization
 

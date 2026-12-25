@@ -29,6 +29,28 @@ class DeepSeekWorkerTests(unittest.TestCase):
             status = worker.main(list(args))
         return status, json.loads(output.getvalue())
 
+    def test_new_session_model_in_both_context_modes(self):
+        for mode in ("default", "lean"):
+            def launch(command, **kwargs):
+                path = Path(command[command.index("--patch") + 1])
+                contents = path.read_text(encoding="ascii")
+                self.assertIn("- id: agent-default-model\n  config:\n    provider: deepseek-official\n    model: deepseek-flash\n", contents)
+                self.assertEqual("skill-filesystem" in contents, mode == "lean")
+                self.assertEqual("upstream-skills" in contents, mode == "lean")
+                kwargs["shell"] = False
+                # Consume the prompt like DSH before exiting, so the parent never
+                # races an already closed stdin while checking the model patch.
+                code = ("import sys; assert sys.stdin.read() == 'task'; print(" +
+                        repr(json.dumps(dict(type="final", text="ok", reason=dict(kind="completed")))) + ")")
+                return spawn_process([sys.executable, "-c", code], **kwargs)
+
+            with patch.object(worker.shutil, "which", return_value="fake-dsh"), \
+                    patch.object(worker, "spawn_process", side_effect=launch) as mock, \
+                    patch.object(worker.sys, "stdin", io.StringIO("task")), \
+                    contextlib.redirect_stdout(io.StringIO()) as output:
+                self.assertEqual(worker.main(["--context-mode", mode]), 0, output.getvalue())
+                self.assertFalse(Path(mock.call_args.args[0][4]).exists())
+
     def test_final_only_and_permission_not_verified(self):
         payload = '\n'.join(json.dumps(e) for e in [
             {'type':'session','id':'session-test'}, {'type':'thinking','text':'HIDDEN'},
@@ -188,6 +210,18 @@ class DeepSeekWorkerTests(unittest.TestCase):
         self.assertEqual(report['final_reason'], 'max_tokens')
         self.assertNotIn('answer', report)
 
+    def test_empty_error_final_is_not_a_malformed_success(self):
+        for code, expected in (("MISSING_CREDENTIAL", "missing_credential"), ("PRIVATE_CODE", "error")):
+            payload = json.dumps({"type": "final", "text": "", "reason": {
+                "kind": "error", "error": {"code": code, "message": "PRIVATE_DETAIL"}}})
+            status, report = self.run_child(f"print({payload!r}); raise SystemExit(1)")
+            self.assertEqual((status, report["failure_layer"], report["final_reason"]), (1, "dsh", expected))
+            self.assertTrue(report["job_failed"])
+            self.assertNotIn("answer", report)
+            self.assertNotIn("PRIVATE", json.dumps(report))
+        empty = worker.read_result(b'{"type":"final","reason":{"kind":"completed"}}')
+        self.assertGreater(empty["protocol_errors"], 0)
+
     def test_final_session_mismatch_is_protocol_failure(self):
         payload = '\\n'.join(json.dumps(e) for e in [
             {'type':'session','id':'session-a'},
@@ -211,7 +245,7 @@ class DeepSeekWorkerTests(unittest.TestCase):
         with tempfile.TemporaryDirectory(prefix='dsh launcher ') as tmp:
             base = Path(tmp)
             (base / 'child.py').write_text(
-                'import sys,json; assert sys.argv[1:] == ["--profile","headless","--json","-"]; '
+                'import sys,json; assert sys.argv[1:4] == ["--profile","headless","--patch"] and sys.argv[5:] == ["--json","-"]; '
                 'print(json.dumps({"type":"final","text":"batch works","reason":{"kind":"completed"}}))', encoding='utf-8')
             launcher = base / 'dsh.cmd'
             launcher.write_text(f'@echo off\n@"{sys.executable}" "%~dp0child.py" %*\n', encoding='utf-8')

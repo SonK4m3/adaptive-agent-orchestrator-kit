@@ -1,8 +1,48 @@
 # Adaptive Agent Orchestrator cho Codex
 
+## Cài global trên máy mới
+
+Giải nén ZIP, mở terminal tại thư mục chứa scripts và chạy với Python 3.11 trở lên. Dùng Python 3.14 để đọc usage DSH v4 nén Zstandard.
+
+```sh
+python scripts/global_setup.py
+```
+
+Lệnh cài hai skill, chín role, công cụ đo và thêm hai khối vào AGENTS.md và config.toml trong CODEX_HOME (mặc định ~/.codex). Xem trước bằng --preview. Có thể dùng --target PATH cho Codex home khác. [Quy tắc global](guides/GLOBAL-AGENTS.md) tự điều phối và báo usage ngay cả khi chỉ Codex làm việc. Không cần gửi handover. Codex có thể gửi đầu vào được phép tới DeepSeek và phát sinh phí. Dữ liệu trước phản hồi cuối chỉ là ước tính.
+
+Cài Git và DeepSeek Harness trên máy đích. Cấu hình DEEPSEEK_API_KEY trong môi trường khởi chạy Codex hoặc bật đăng nhập đã lưu theo [hướng dẫn headless](https://github.com/deepseek-ai/deepseek-harness/blob/master/packages/bundle/headless/README.md#credentials). Không đặt khóa trong repo. Mở lại Codex, kiểm tra bằng `codex mcp get deepseek_async`. Nếu thiếu DSH hoặc xác thực, Codex xử lý tại chỗ khi khả thi.
+
+Nếu đã có cấu hình xung đột, kiểm tra thủ công trước khi cài lại. Gỡ hai khối bằng `python scripts/global_setup.py --detach` trước khi chạy `python scripts/manage.py uninstall`. Không sửa khối đã đánh dấu. Lệnh manage.py riêng vẫn chỉ cài các thành phần của kit.
+
 Bộ skill Codex cài được cho công việc phần mềm: chọn topology L0–L3 nhỏ nhất nhưng hữu ích, ưu tiên DeepSeek Harness cho coding task đủ rõ và delegation có lợi, thích ứng theo bằng chứng mới, còn Root giữ trách nhiệm tích hợp và nghiệm thu.
 
 **Ưu tiên:** làm đúng, đủ yêu cầu → deadline/thời gian → token và chi phí.
+
+## Dùng Codex và DeepSeek với chi phí thấp
+
+Ví dụ trong Codex, sau khi cài skill và cấu hình [DeepSeek Harness](guides/DEEPSEEK-CODEX-ONBOARDING.md#2-configure-the-deepseek-credential)
+
+> $adaptive-agent-orchestrator Tối ưu chi phí, thời gian linh hoạt. Sửa lỗi nhập CSV có dấu phẩy trong ô, giữ tương thích và bổ sung kiểm thử hồi quy.
+
+Codex tự xử lý việc nhỏ. Với phần việc tách được, Codex ưu tiên giao một gói rõ ràng cho DeepSeek nếu tổng công giao việc, tích hợp, kiểm thử và sửa lại vẫn có lợi. Với việc phức tạp, Codex chốt thiết kế và kiểm tra từng chặng trước khi giao phần phụ thuộc. Thiếu quyền hoặc khóa API thì Codex tiếp tục phần có thể làm tại chỗ.
+
+[Công cụ lập kế hoạch cục bộ](skills/adaptive-agent-orchestrator/references/economy.md) giúp chọn phần việc khi số lượt gọi có hạn. Công cụ không gọi API. Số lượt gọi khác với hạn mức tiền. Chỉ so sánh chi phí khi có dữ liệu cùng đơn vị và kết quả đạt cùng yêu cầu.
+
+## Giảm ngữ cảnh cho Codex
+
+Dùng `cost.py RUN_ID --brief` để chốt nhanh. Với nhiều lượt cùng thư mục, liên kết job đúng từng lượt trước rồi dùng `cost.py RUN_ID --also RUN_ID_2 --brief`. Công cụ từ chối lượt hoặc worker trùng. Chỉ so sánh với một lượt đối chứng riêng bằng `--compare BASE_RUN_ID`. Số liệu tạm tính không cộng dồn qua các lần chụp.
+
+Với JSONL mỗi dòng là một mẫu số, dùng [metrics.py](skills/adaptive-agent-orchestrator/scripts/metrics.py) theo mẫu `python metrics.py samples.jsonl frame_ms --group scene`. Mỗi nhóm có số mẫu, trung vị và P95 theo thứ hạng gần nhất. Giữ cùng đơn vị và điều kiện đo. Dữ liệu hỏng làm lệnh thất bại.
+
+## Đo chi phí theo lượt
+
+Trong thư mục chạy task, dùng Python với [cost.py](skills/adaptive-agent-orchestrator/scripts/cost.py) và đối số RUN_ID. Thêm --compare BASE_RUN_ID sau khi hai lượt ở cùng thư mục đã kết thúc. Công cụ hiển thị bước có output lớn nhất trong mỗi job và so sánh token riêng từng bên. Dữ liệu thiếu hoặc dở dang không dùng để suy ra mức tiết kiệm. Giá tham khảo trong script có ngày tra cứu. Đối chiếu lại nếu biểu giá thay đổi.
+
+Ngân sách output 4k hoặc 8k là mục tiêu mềm tùy phạm vi. Khi cần thêm dung lượng, chia thành phần có thể kiểm chứng hoặc báo rõ phần chưa xong. Codex vẫn kiểm tra tích hợp và nghiệm thu đầy đủ.
+
+## Khi DeepSeek hết thời gian
+
+Worker ưu tiên lưu bản vá sớm và chạy kiểm thử đúng phạm vi. Codex kiểm tra phần đã làm và chịu trách nhiệm nghiệm thu tích hợp. Khi wrapper hết giờ và dọn tiến trình thành công, công cụ thống kê có thể khôi phục các bước đã ghi nhận từ nhật ký DSH v4. Dòng `partial` chỉ tính các bước đo được. Nếu nhật ký thiếu, hỏng hoặc không xác định được đúng lượt, chi phí vẫn chưa rõ. Trạng thái timeout giữ nguyên. Không tự gửi lại job để lấy số liệu.
 
 ## Chạy DeepSeek khi đóng Codex trên Windows
 

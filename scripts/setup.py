@@ -63,6 +63,12 @@ def main(argv=None) -> int:
     doc = "CLAUDE.md" if claude else "AGENTS.md"
     project_input = input(f"Project directory for an appended {doc} skill-routing block [Enter to skip]: ").strip()
     project = Path(project_input).expanduser().absolute() if project_input else None
+    if not claude and not project and parts == "all" and not with_profile_config and sys.stdin.isatty():
+        if confirm("Enable automatic DeepSeek delegation and usage reports in every Codex project (adds global AGENTS.md and MCP blocks)?", False):
+            global_command = [sys.executable, str(ROOT / "scripts/global_setup.py")]
+            if target:
+                global_command.extend(["--target", target])
+            return subprocess.run(global_command, cwd=ROOT).returncode
     if project is not None and (not project.is_dir() or project == Path(project.anchor)):
         print("Project must be an existing directory, not a filesystem root. Nothing installed.", file=sys.stderr)
         return 1

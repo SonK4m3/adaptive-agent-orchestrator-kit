@@ -45,6 +45,10 @@ class ReleaseLifecycleTests(unittest.TestCase):
             unrelated.write_text('keep\n')
             manager = package / 'scripts/manage.py'
             self.run_cli(manager, 'install', '--target', str(target), '--with-profile-config')
+            router = target / 'skills/adaptive-agent-orchestrator/scripts/route.py'
+            result = subprocess.run([sys.executable, str(router)], capture_output=True,
+                                    input=b'{"items":[{"id":"fix","kind":"tiny"}]}', check=True)
+            self.assertIn(b'"route": "root"', result.stdout)
             self.run_cli(manager, 'doctor', '--target', str(target))
             project = base / 'consumer-project'
             project.mkdir()
@@ -101,6 +105,30 @@ class ReleaseLifecycleTests(unittest.TestCase):
                 self.assertTrue((skill_target / 'skills' / name / 'SKILL.md').is_file())
                 self.assertEqual(len(list((skill_target / 'skills').iterdir())), 1)
                 self.assertFalse((skill_target / 'agents').exists())
+
+            global_setup = package / 'scripts/global_setup.py'
+            fresh = base / 'portable home'
+            fresh.mkdir()
+            config = fresh / 'config.toml'
+            rules = fresh / 'AGENTS.md'
+            config.write_bytes(b'model = "preserved"\r\n')
+            rules.write_bytes(b'Keep project privacy.\r\n')
+            self.run_cli(global_setup, '--target', str(fresh), '--preview')
+            self.assertFalse((fresh / 'skills').exists())
+            self.run_cli(global_setup, '--target', str(fresh))
+            self.run_cli(global_setup, '--target', str(fresh))
+            self.assertEqual(rules.read_text().count('## Automatic task usage and cost'), 1)
+            self.assertIn('including root-only work', rules.read_text())
+            self.assertTrue((fresh / 'skills/adaptive-agent-orchestrator/scripts/cost.py').is_file())
+            import tomllib
+            server = tomllib.loads(config.read_text())['mcp_servers']['deepseek_async']
+            self.assertEqual(server['args'], [(fresh / 'scripts/deepseek_mcp.py').as_posix()])
+            self.assertNotIn('cwd', server)
+            self.run_cli(manager, 'doctor', '--target', str(fresh))
+            self.run_cli(global_setup, '--target', str(fresh), '--detach')
+            self.assertEqual(config.read_bytes(), b'model = "preserved"\r\n')
+            self.assertEqual(rules.read_bytes(), b'Keep project privacy.\r\n')
+            self.run_cli(manager, 'uninstall', '--target', str(fresh))
 
     def run_cli(self, script, *args):
         result = subprocess.run([sys.executable, str(script), *args], text=True, capture_output=True)

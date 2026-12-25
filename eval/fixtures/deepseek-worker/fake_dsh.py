@@ -13,7 +13,8 @@ if sys.argv[1:] == ['--heartbeat']:
             stream.write('tick\n')
         time.sleep(0.03)
 
-if sys.argv[1:] != ['--profile', 'headless', '--json', '-']:
+if (sys.argv[1:4] != ['--profile', 'headless', '--patch'] or sys.argv[5:] != ['--json', '-']
+        or 'model: deepseek-flash' not in Path(sys.argv[4]).read_text(encoding='ascii')):
     raise SystemExit(2)
 
 task = json.loads(sys.stdin.buffer.read().decode('utf-8'))

@@ -47,7 +47,7 @@ def aggregate(events):
             else None for k in FIELDS}
 
 
-def dsh_events(lines, sid, cwd, start, end):
+def dsh_events(lines, sid, cwd, start, end, *, allow_partial=False):
     header = json.loads(next(lines))
     if (header["type"] != "session" or header["version"] != 4 or header["id"] != sid
             or Path(header["cwd"]).resolve() != cwd.resolve()):
@@ -90,14 +90,19 @@ def dsh_events(lines, sid, cwd, start, end):
             steps.append(dict(step=data["step"], input=row["input"], cached=row["cached"],
                               uncached=row["input"] - row["cached"], output=row["output"]))
             models.add(model)
-        elif kind == "turn/end" and active and data["turn"] == turn:
+        elif kind == "turn/end":
+            if not active or data["turn"] != turn:
+                raise ValueError("unscoped turn end")
             active, finished = False, True
-    if not finished or set(events) != set(range(1, len(events) + 1)):
+    # Only an explicitly interrupted attempt can lack its end marker.
+    if not finished and not (allow_partial and active):
+        raise ValueError("incomplete turn")
+    if set(events) != set(range(1, len(events) + 1)):
         raise ValueError("incomplete turn")
     if not events:
         raise ValueError("no measured steps")
     return dict(aggregate(events.values()), model=next(iter(models)) if len(models) == 1 else None,
-                responses=len(events), turn=turn, source="dsh-v4", first_input=events[1]["input"],
+                responses=len(events), turn=turn, source="dsh-v4", partial=not finished, first_input=events[1]["input"],
                 skills=skills, tools=tools, prompt_chars=prompt_chars, steps=steps)
 
 
@@ -114,7 +119,7 @@ def bounded_lines(stream):
     raise ValueError("oversized session")
 
 
-def dsh_usage(sid, cwd, start, end):
+def dsh_usage(sid, cwd, start, end, *, allow_partial=False):
     try:
         from compression import zstd
         if not isinstance(sid, str) or not re.fullmatch(r"session-[a-f0-9-]{36}", sid):
@@ -124,7 +129,7 @@ def dsh_usage(sid, cwd, start, end):
         if path.resolve() != path.absolute():
             return None
         with zstd.open(path) as stream:
-            return dsh_events(bounded_lines(stream), sid, cwd, start, end)
+            return dsh_events(bounded_lines(stream), sid, cwd, start, end, allow_partial=allow_partial)
     except Exception:
         # Optional telemetry must never change worker success or expose raw logs.
         return None
@@ -209,7 +214,7 @@ def jobs(home, job, cwd):
             usage = report.get("usage")
             if usage and usage.get("source") == "dsh-v4" and report.get("attempt", i) == i:
                 row.update({k: number(usage.get(k)) for k in (*FIELDS, "responses", "turn")})
-                row.update(model=label(usage.get("model")), source="dsh-v4",
+                row.update(model=label(usage.get("model")), source="dsh-v4", partial=usage.get("partial") is True,
                            context_mode=label(report.get("context_mode")))
                 for key in ("first_input", "skills", "tools"):
                     row[key] = number(usage.get(key))
@@ -296,6 +301,8 @@ def render(report):
             agent += "@" + row["turn"][-8:]
         if "attempt" in row:
             agent += "#" + str(row["attempt"])
+        if row.get("partial"):
+            agent += " (partial)"
         values = [agent, row.get("model"), *(row.get(k) for k in ("input", "cached", "uncached", "output", "reasoning", "total"))]
         print("| " + " | ".join(str(v) if v is not None else "?" for v in values) + " |")
     for row in report["rows"]:

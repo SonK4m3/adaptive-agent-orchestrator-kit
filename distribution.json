@@ -12,6 +12,9 @@
   },
   "include": [
     "skills", "profiles", "guides", "scripts", "tests", "eval", "docs", "mcp_apps",
+    "skills/adaptive-agent-orchestrator/scripts/route.py",
+    "skills/adaptive-agent-orchestrator/scripts/cost.py",
+    "skills/adaptive-agent-orchestrator/scripts/metrics.py",
     "AGENTS.md", "README.md", "README.vi.md", "VERSION", "VALIDATION.md", "requirements-mcp-http.txt",
     "LICENSE", "UPSTREAM-LICENSE.txt", "ATTRIBUTION.md", "CONTRIBUTING.md",
     "SECURITY.md", "setup.ps1", "setup.sh", "update.ps1", "update.sh", "distribution.json"

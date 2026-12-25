@@ -2,7 +2,7 @@
 
 For coding execution, apply the [DeepSeek-first routing policy](deepseek-first.md) first. The Codex roles, capability examples and topology diagrams below describe planning or Codex fallback; they do not override the coding route or existing model pins.
 
-Priority is fulfillment, then time, then cost. Deadline is optional; never invent one. Record duration versus absolute timestamp and timezone when supplied. A hard budget remains a constraint even though cost ranks third.
+Meet requirements and hard limits first. Normally optimize time next, then cost. When timing is flexible and cost is the user's priority, use [economy mode](economy.md). Never invent a deadline. Record duration versus absolute timestamp and timezone when supplied.
 
 ## Model choices are initial hypotheses
 

@@ -1,8 +1,14 @@
 # Adaptive Agent Orchestrator for Codex
 
+## Automatic Codex setup on another machine
+
+Run `python scripts/global_setup.py` from the extracted kit to install both skills, roles, the DeepSeek stdio MCP server and [global instructions](guides/GLOBAL-AGENTS.md) for automatic delegation and per-task usage, including Codex-only tasks. Use --preview first if desired. This enables external inference on authorized inputs and may incur charges. Configure Git, DSH and [headless authentication](https://github.com/deepseek-ai/deepseek-harness/blob/master/packages/bundle/headless/README.md#credentials) separately. Use Python 3.14 for DSH v4 counters. Restart Codex. Estimates exclude the final reply. Run `python scripts/global_setup.py --detach` before `python scripts/manage.py uninstall`. Use the same Python and --target for removal. The low-level manager alone leaves global instructions and MCP settings untouched.
+
 An installable Codex skill kit for software engineering. It chooses the smallest useful L0–L3 work topology, routes suitable bounded coding to DeepSeek Harness through an optional wrapper, adapts when evidence changes the plan, and keeps integration and acceptance with Root.
 
 **Priority:** meet the requirements correctly and completely → meet the deadline → use tokens and money efficiently.
+
+For flexible timing, try `$adaptive-agent-orchestrator Minimize cost, fix quoted CSV imports and add regression tests.` Root handles small tasks locally, delegates suitable bounded work to DeepSeek and verifies each prerequisite before dependent work. [Economy mode](skills/adaptive-agent-orchestrator/references/economy.md) includes an optional offline planner for limited calls, conflicting paths and cost estimates through acceptance.
 
 Diagrams in this repository are reference patterns, not executable workflows. Actual behavior comes from the skill instructions, installed agent definitions, and the subagent tools available in the active Codex runtime.
 

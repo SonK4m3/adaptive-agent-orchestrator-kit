@@ -18,6 +18,10 @@ Use this project's source: https://github.com/SonK4m3/adaptive-agent-orchestrato
 - Preserve unrelated edits and incompatible files. Identical files are no-ops; different files require an explicit keep, backup-and-replace, or defer choice. Refuse symlinks/junctions/reparse points along destination paths. Never silently resolve a conflict with `--replace`.
 - Setup does not authorize model calls, JEV requests, benchmarks, commits, pushes or PRs. A plan/subscription is context, not proof of model access.
 
+## Portable global installation
+
+For an explicit request for global Codex + DeepSeek with automatic per-task usage, prefer the kit's scripts/global_setup.py --preview and then scripts/global_setup.py using the same Python and target. This single installer handles both global blocks and all components. Skip duplicate manual MCP registration and project registration. Preserve unrelated settings. Do not copy credentials. Confirm DSH headless authentication separately. Use --detach before uninstalling the kit.
+
 ## User-wide setup (explicit choice only)
 
 Use the trusted pinned source and release checks below. For this branch skip the project preview and project apply sections. Resolve the active Codex home from CODEX_HOME or ~/.codex. Inspect the receipt, both skill locations, existing roles, bridge scripts, managed policies and server overrides. Never print credentials. Preview only the selected changes and get approval as above.
