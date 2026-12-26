@@ -454,6 +454,8 @@ class JobManager:
                 cmd.extend(["--context-mode", "lean"])
             if session_id or record.get("session_id"):
                 cmd.extend(["--session-id", session_id or record["session_id"]])
+            elif self.worker_script == Path(__file__).with_name("deepseek_worker.py").resolve():
+                cmd.append("--compact-handoff")
             active = None
             try:
                 proc, guard = spawn_process(

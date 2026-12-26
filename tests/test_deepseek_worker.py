@@ -29,6 +29,15 @@ class DeepSeekWorkerTests(unittest.TestCase):
             status = worker.main(list(args))
         return status, json.loads(output.getvalue())
 
+    def test_handoff_prefix_only_on_fresh_opt_in(self):
+        final = json.dumps(dict(type="final", text="ok", reason=dict(kind="completed")))
+        for flags, prefix in [((), ""), (("--compact-handoff",), worker.HANDOFF_PREFIX),
+                              (("--compact-handoff", "--session-id", "abc"), "")]:
+            task = "keep this task intact"
+            child = f"import sys; assert sys.stdin.read() == {prefix + task!r}; print({final!r})"
+            _, report = self.run_child(child, flags, task)
+            self.assertEqual(report["exit_code"], 0)
+
     def test_new_session_model_in_both_context_modes(self):
         for mode in ("default", "lean"):
             def launch(command, **kwargs):

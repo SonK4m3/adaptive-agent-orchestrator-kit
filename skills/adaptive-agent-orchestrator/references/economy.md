@@ -32,3 +32,20 @@ Here DeepSeek gets the parser. Root handles docs. Integration waits until Root a
 ## Resolve failures without multiplying calls
 
 On a failed check, retain the useful diff and isolate the smallest failed criterion. Compare the remaining local fix with a focused correction including its new review. Follow the [recovery rules](deepseek-first.md) before any retry or handoff. No extra attempt for missing credentials, incompatible permissions, exhausted budget or a repeated failure without new evidence. Never reset an attempt limit by creating another job. Check every required gate again after integration.
+
+## Focused reads
+
+Run these examples from the workspace, replacing HELPER with the installed skill's scripts/context.py path.
+
+```sh
+python HELPER source src/api.py --symbol Client.fetch
+python HELPER source src/api.py --symbol Client.fetch --seen VIEW_ID
+python HELPER source src/view.ts --lines 90:140
+python HELPER log build.log --exit-code 1 --limit 12
+```
+
+The source view includes line numbers, Python decorators, selected imports, simple module assignments and locations of referenced module definitions. This is a syntactic preview. Check callers, inherited methods, dynamic dependencies and surrounding control flow separately. Use UTF-8 files up to 4 MiB. A truncated view returns 2 with the first missing line. Expand with --lines, --limit or --chars. Reuse only a complete view still available in this task. Its ID includes the path, full file bytes, scope and limits. No source is stored by the helper.
+
+Save tool output locally only where authorized. Pass the actual command exit code captured before any other command. The helper reports it and returns the same code for 0–255, otherwise 1. It scans up to 8192 characters per line of UTF-8 or BOM-marked UTF-16, returns up to 300 characters per excerpt and a maximum of 1000 excerpts. Omitted counts refer to matched diagnostics and summaries. If the digest lacks a cause or hides important detail, open the original log around the numbered lines. Inspect for sensitive data before sharing. Filtering does not redact secrets.
+
+The shared guidance for a fresh bundled MCP worker is independent of timestamps, job identifiers and task content. Direct worker callers may opt in with --compact-handoff. Resumes keep the existing session. Check provider usage counters for actual cache hits.

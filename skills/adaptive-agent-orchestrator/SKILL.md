@@ -32,6 +32,10 @@ Before any DeepSeek call follow [DeepSeek execution and recovery](references/dee
 
 ## Keep Codex context small
 
+For large reads and noisy checks prefer [context.py](scripts/context.py) in this skill. Run with Python from the workspace. Use `source PATH --symbol Class.method` for Python or `source PATH --lines 30:75` for UTF-8 text. Reuse evidence within this task only. Add `--seen VIEW_ID` for a repeat if the original view is still in context. Never reuse a truncated excerpt as complete. Inspect missing dependencies, callers and full changes as needed. Save verbose output once outside tracked files, capture the original exit code immediately, then use `log PATH --exit-code N`. Expand failures and check actual acceptance criteria. Digesting logs cannot certify a pass.
+
+Fresh MCP workers already receive shared concise handoff guidance. Put stable constraints before changing details, avoid duplicate boilerplate and send only deltas on a verified same-task continuation. Never assume a cache hit.
+
 Choose effort by risk within the active runtime. Use deterministic local tools for counts, summaries and repeated checks. For long jobs, wait for completion or a meaningful checkpoint. Capture large logs once outside the change set. Return exit status, counts and relevant errors first. Inspect enough detail to explain failures, never suppress a failing command. For numeric JSONL benchmarks use [metrics.py](scripts/metrics.py) with the same metric, groups and sampling conditions before and after.
 
 At a real handoff or resume, keep a short note with the objective, invariants, current diff, accepted checks, unresolved blockers, next action and run/job IDs. Recheck changes since the note. Reuse accepted evidence where still valid. Avoid replaying history, repeating discovery or creating extra model calls to maintain notes.

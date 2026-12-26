@@ -120,6 +120,9 @@ class ReleaseLifecycleTests(unittest.TestCase):
             self.assertEqual(rules.read_text().count('## Automatic task usage and cost'), 1)
             self.assertIn('including root-only work', rules.read_text())
             self.assertTrue((fresh / 'skills/adaptive-agent-orchestrator/scripts/cost.py').is_file())
+            context = fresh / 'skills/adaptive-agent-orchestrator/scripts/context.py'
+            self.run_cli(context, 'source', str(context), '--symbol', 'main')
+            self.run_cli(context, 'log', str(rules), '--exit-code', '0')
             import tomllib
             server = tomllib.loads(config.read_text())['mcp_servers']['deepseek_async']
             self.assertEqual(server['args'], [(fresh / 'scripts/deepseek_mcp.py').as_posix()])

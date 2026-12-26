@@ -12,6 +12,8 @@
   },
   "include": [
     "skills", "profiles", "guides", "scripts", "tests", "eval", "docs", "mcp_apps",
+    "skills/adaptive-agent-orchestrator/scripts/context.py",
+    "skills/adaptive-agent-orchestrator/scripts/log_digest.py",
     "skills/adaptive-agent-orchestrator/scripts/route.py",
     "skills/adaptive-agent-orchestrator/scripts/cost.py",
     "skills/adaptive-agent-orchestrator/scripts/metrics.py",

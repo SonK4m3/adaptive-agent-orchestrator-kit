@@ -1,5 +1,11 @@
 # Adaptive Agent Orchestrator for Codex
 
+## Version 2.3.0 — Focused context
+
+The runtime skill guides Codex to [select source excerpts and filter logs locally](skills/adaptive-agent-orchestrator/references/economy.md#focused-reads). Fresh bundled MCP workers receive a stable handoff prefix. Actual caching and token usage depend on the provider and task.
+
+For a full v2.2.1 global install, extract the new ZIP and check `python scripts/manage.py doctor` and local changes first. If the receipt matches and replacing kit components with backups is intended, run `python scripts/manage.py install --replace` and restart Codex. Existing global instructions and MCP configuration stay in place.
+
 ## Automatic Codex setup on another machine
 
 Run `python scripts/global_setup.py` from the extracted kit to install both skills, roles, the DeepSeek stdio MCP server and [global instructions](guides/GLOBAL-AGENTS.md) for automatic delegation and per-task usage, including Codex-only tasks. Use --preview first if desired. This enables external inference on authorized inputs and may incur charges. Configure Git, DSH and [headless authentication](https://github.com/deepseek-ai/deepseek-harness/blob/master/packages/bundle/headless/README.md#credentials) separately. Use Python 3.14 for DSH v4 counters. Restart Codex. Estimates exclude the final reply. Run `python scripts/global_setup.py --detach` before `python scripts/manage.py uninstall`. Use the same Python and --target for removal. The low-level manager alone leaves global instructions and MCP settings untouched.

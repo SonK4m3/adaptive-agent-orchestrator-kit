@@ -1,5 +1,11 @@
 # Adaptive Agent Orchestrator cho Codex
 
+## v2.3.0 — Giảm dữ liệu đưa vào model
+
+Skill hướng dẫn Codex đọc mã theo symbol hoặc khoảng dòng, bỏ qua phần không đổi trong cùng task và lọc log trên máy. Xem [cách dùng](skills/adaptive-agent-orchestrator/references/economy.md#focused-reads). MCP đặt hướng dẫn chung ở đầu task DeepSeek mới. Tỷ lệ cache và số token tiết kiệm phụ thuộc vào nhà cung cấp và từng task.
+
+Để nâng cấp từ v2.2.1 trên máy đã cài đầy đủ, giải nén ZIP mới, chạy `python scripts/manage.py doctor` và kiểm tra các thay đổi cục bộ trước. Nếu biên nhận còn khớp và bạn muốn thay các thành phần của kit có sao lưu, chạy `python scripts/manage.py install --replace`, rồi mở lại Codex. Giữ nguyên cấu hình MCP và AGENTS.md đã có.
+
 ## Cài global trên máy mới
 
 Giải nén ZIP, mở terminal tại thư mục chứa scripts và chạy với Python 3.11 trở lên. Dùng Python 3.14 để đọc usage DSH v4 nén Zstandard.
